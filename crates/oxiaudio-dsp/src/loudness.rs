@@ -92,9 +92,11 @@ pub fn loudness_integrated(buf: &AudioBuffer<f32>) -> f32 {
     if gated1.is_empty() {
         return f32::NEG_INFINITY;
     }
+    // Each block lufs already includes the -0.691 offset, so 10^(l/10) is
+    // power scaled by 10^(-0.0691); reconstructing must not re-apply -0.691.
     let ungated_power: f32 =
         gated1.iter().map(|&l| 10.0f32.powf(l / 10.0)).sum::<f32>() / gated1.len() as f32;
-    let ungated_lufs = -0.691 + 10.0 * ungated_power.log10();
+    let ungated_lufs = 10.0 * ungated_power.log10();
     let rel_thresh = ungated_lufs - 10.0;
     let gated2: Vec<f32> = gated1.iter().copied().filter(|&l| l > rel_thresh).collect();
     if gated2.is_empty() {
@@ -102,7 +104,7 @@ pub fn loudness_integrated(buf: &AudioBuffer<f32>) -> f32 {
     }
     let final_power: f32 =
         gated2.iter().map(|&l| 10.0f32.powf(l / 10.0)).sum::<f32>() / gated2.len() as f32;
-    -0.691 + 10.0 * final_power.log10()
+    10.0 * final_power.log10()
 }
 
 /// Compute momentary loudness (EBU R128) over 400ms windows with 100ms hop.
@@ -220,7 +222,8 @@ pub fn loudness_range(buf: &AudioBuffer<f32>) -> f32 {
     if ungated_power <= 0.0 {
         return 0.0;
     }
-    let ungated_lufs = -0.691 + 10.0 * ungated_power.log10();
+    // Blocks already include the -0.691 offset in 10^(l/10); don't re-apply it.
+    let ungated_lufs = 10.0 * ungated_power.log10();
 
     // Relative gate: discard blocks more than 20 LU below ungated loudness
     let rel_thresh = ungated_lufs - 20.0;
@@ -774,15 +777,12 @@ mod tests {
     fn ebu_r128_calibration_tone_minus23_lufs() {
         // Test 9: A 1 kHz sine at -23 dBFS RMS should measure -23 LUFS (±0.5 LU).
         //
-        // K-weighting is essentially 0 dB at 1 kHz, so -23 LUFS ≈ -23 dBFS RMS.
-        // Amplitude for -23 dBFS RMS sine: amplitude = 10^(-23/20) ≈ 0.07079
-        // (sine RMS = amplitude / sqrt(2), so RMS² = amplitude² / 2)
-        // For LUFS: -0.691 + 10*log10(mean_square) = target
-        // => mean_square = 10^((target + 0.691) / 10)
-        // => amplitude = sqrt(2 * mean_square) for a sine wave
+        // K-weighting adds ~+0.69 dB at 1 kHz, which the BS.1770 -0.691 offset
+        // cancels, so a -23 dBFS RMS sine reads ~-23 LUFS.
+        // Amplitude for -23 dBFS RMS sine: RMS = 10^(-23/20), amplitude = RMS*sqrt(2).
         let target_lufs = -23.0f32;
-        let mean_sq = 10.0f32.powf((target_lufs + 0.691) / 10.0);
-        let amplitude = (2.0 * mean_sq).sqrt();
+        let rms = 10.0f32.powf(target_lufs / 20.0);
+        let amplitude = rms * (2.0f32).sqrt();
 
         let sr = 48_000u32;
         let secs = 3.0f32;
@@ -801,6 +801,66 @@ mod tests {
         assert!(
             (measured_lufs - target_lufs).abs() < 0.5,
             "EBU R128 calibration tone: expected {target_lufs} LUFS (±0.5 LU), got {measured_lufs:.3} LUFS"
+        );
+    }
+
+    #[test]
+    fn loudness_integrated_constant_tone_matches_block_lufs() {
+        // A steady sine's gated integrated loudness must equal its per-block
+        // loudness (-0.691 + 10*log10(mean_sq after K-weighting)), not 0.691 LU
+        // lower from a double-applied offset.
+        let buf = sine_buf(1000.0, 48_000, 4.0);
+        let blocks = loudness_momentary(&buf);
+        let block_lufs = blocks[blocks.len() / 2];
+        let integrated = loudness_integrated(&buf);
+        assert!(
+            (integrated - block_lufs).abs() < 0.05,
+            "integrated {integrated:.3} should match block {block_lufs:.3} LUFS for a steady tone"
+        );
+    }
+
+    #[test]
+    fn loudness_integrated_no_double_offset_on_1khz_sine() {
+        // 1 kHz sine amplitude 0.5 => mean_sq = 0.125, K-weighting ~unity at 1 kHz.
+        // Expected LUFS ~= -0.691 + 10*log10(0.125) ~= -9.72 (see EBU calibration).
+        let buf = sine_buf(1000.0, 48_000, 4.0);
+        let weighted = k_weight(&buf);
+        let mean_sq =
+            weighted.samples.iter().map(|s| s * s).sum::<f32>() / weighted.samples.len() as f32;
+        let expected = -0.691 + 10.0 * mean_sq.log10();
+        let integrated = loudness_integrated(&buf);
+        assert!(
+            (integrated - expected).abs() < 0.05,
+            "integrated {integrated:.3} should be {expected:.3} LUFS (no double -0.691 offset)"
+        );
+    }
+
+    #[test]
+    fn loudness_range_relative_gate_uses_correct_ungated_level() {
+        // A loud tone followed by a quiet tone: with the double offset removed,
+        // the relative gate threshold is based on the true ungated loudness.
+        // The loud segment (0.5 amplitude) clears the -20 LU relative gate; the
+        // quiet segment (0.005 amplitude, ~40 LU down) is gated out, so LRA
+        // is ~0 within the surviving loud blocks.
+        let sr = 48_000u32;
+        let seg = sr as usize * 3;
+        let samples: Vec<f32> = (0..seg)
+            .map(|i| 0.5 * (2.0 * PI * 1000.0 * i as f32 / sr as f32).sin())
+            .chain((seg..seg * 2).map(|i| 0.005 * (2.0 * PI * 1000.0 * i as f32 / sr as f32).sin()))
+            .collect();
+        let buf = AudioBuffer {
+            samples,
+            sample_rate: sr,
+            channels: ChannelLayout::Mono,
+            format: SampleFormat::F32,
+        };
+        let lra = loudness_range(&buf);
+        // Only the loud blocks survive; their levels are nearly identical, so
+        // the 95th-10th percentile spread is small rather than spanning the
+        // ~40 LU loud/quiet difference.
+        assert!(
+            lra < 2.0,
+            "quiet segment should be gated out by the relative gate, got LRA {lra:.3}"
         );
     }
 }
