@@ -3,6 +3,53 @@
 All notable changes to OxiAudio are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
+## [0.2.3] - 2026-12-30
+
+### Fixed
+#### FLAC
+
+- **Files of 20 and 24 bits that ffmpeg could not read completely.** A block with loud and quiet parts (drums,
+  bursts of noise) did not fit the short codes of `flacenc` and was stored as plain samples. Quiet negative samples
+  of 24 bits begin with the same bytes as a block, so that ffmpeg could take samples for blocks: messages such as
+  "Decoding error", and in some files lost audio, mostly at compression levels 7 and 8. The files themselves are
+  valid, `libFLAC` reads all of them. OxiAudio encodes the blocks itself now, with all codes of FLAC, a code for
+  each part of a block, linear prediction and unused low bits.
+- Files are smaller: loud noise of 24 bits with quiet parts by 30%, a tone with a little noise by 16%.
+
+#### MP3
+Both concern only `oxiaudio-encode-mp3-lame` with `mp3-encode-lame`, and exist in every version from 0.1.0 to 0.2.2.
+
+- **MP3 files lost their end**: the samples that LAME still held were dropped, about the last 50 ms at 44.1 kHz and
+  117 ms at 16 kHz, by `LameMp3Encoder` and `LameMp3StreamEncoder`.
+- **MP3 with an average bitrate** (`LameMode::Abr`, `with_abr`, `encode_mp3_abr`): LAME always aimed at 128 kbps,
+  whatever the target. The target is used now. This needs one `unsafe` call, the only one in the crate, which is
+  therefore `deny(unsafe_code)` instead of `forbid(unsafe_code)`.
+
+#### WavPack
+
+- **The decoder could not read WavPack files, and is new.** It took wrong bits of the block header for the kind of the
+  samples: files with one channel were refused as "float-data blocks". It stopped at the tag that ffmpeg writes behind
+  the samples ("invalid block magic"). None of 525 files of ffmpeg could be read. Files with two and more channels
+  without such a tag were read without an error, but none of 315 correctly: samples were missing or wrong. **Do not use
+  what 0.2.2 and older read from a WavPack file.** In every version from 0.1.0 to 0.2.2.
+  - Integers of 8, 16, 24 and 32 bits and floats, of 1, 2, 4, 6, 8 or 12 channels, return bit for bit (above 24 bits
+    rounded to `f32`). Compared with the original samples for 525 files of ffmpeg and 227 of the reference library.
+  - The checksums are compared: damaged and cut files are an error now, never other or fewer samples.
+  - The sample rate comes from the file; tags behind the samples are skipped.
+  - As before, lossy ("hybrid") files, their correction files and DSD are not decoded; they are an
+    `UnsupportedFormat` error, as is the extended 32-bit mode of WavPack 5.5.
+
+#### AIFF and AIFF-C
+
+- Sample data of an odd length (24 bits, mono, odd number of samples) is followed by the padding byte that the format
+  asks for, in `encode_aiff_with_metadata` and `AiffStreamEncoder`. The readers skip that byte; they lost the chunks
+  behind it, such as a title, or failed. Files without the byte are still read.
+
+### Known issues
+- Audio of 3, 5, 7, 9, 10 or 11 channels is labelled as stereo when it is read (`ChannelLayout` has no such layout;
+  WavPack reports an error instead).
+- The noise of `apply_tpdf_dither` is a quarter of a step, not half as its text says.
+
 ## [0.2.2] - 2026-12-30
 
 ### Fixed
@@ -740,6 +787,8 @@ Older than this version and not repaired in it.
 - `AudioPipeline` parallel branch nodes with per-node bypass/mute and latency reporting
 - Optional `serde` feature: JSON-serializable core types (AudioBuffer, AudioFormat, AudioMetadata, ChannelLayout, SampleFormat)
 
+[0.2.3]: https://github.com/cool-japan/oxiaudio/releases/tag/v0.2.3
+[0.2.2]: https://github.com/cool-japan/oxiaudio/releases/tag/v0.2.2
 [0.2.1]: https://github.com/cool-japan/oxiaudio/releases/tag/v0.2.1
 [0.2.0]: https://github.com/cool-japan/oxiaudio/releases/tag/v0.2.0
 [0.1.3]: https://github.com/cool-japan/oxiaudio/releases/tag/v0.1.3

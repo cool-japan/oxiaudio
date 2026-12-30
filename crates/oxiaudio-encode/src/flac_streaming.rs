@@ -63,7 +63,7 @@ impl<W: Write + Seek> FlacStreamingEncoder<W> {
     ///
     /// # Errors
     ///
-    /// Returns [`OxiAudioError::Encode`] if `flacenc` rejects the configuration
+    /// Returns [`OxiAudioError::Encode`] if FLAC does not have the configuration
     /// (e.g. unsupported sample rate / channel count).
     pub fn new(
         writer: W,
@@ -78,7 +78,7 @@ impl<W: Write + Seek> FlacStreamingEncoder<W> {
     ///
     /// # Errors
     ///
-    /// Returns [`OxiAudioError::Encode`] if flacenc rejects the configuration.
+    /// Returns [`OxiAudioError::Encode`] if FLAC does not have the configuration.
     pub fn with_bits_per_sample(
         writer: W,
         sample_rate: u32,

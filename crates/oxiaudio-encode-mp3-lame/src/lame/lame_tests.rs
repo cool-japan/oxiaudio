@@ -309,7 +309,7 @@ fn test_ms_stereo_threshold_clamp() {
 /// This test is intentionally non-destructive and does not modify the encoder.
 #[test]
 fn probe_xing_marker_location() {
-    use mp3lame_encoder::{Bitrate, Builder, DualPcm, FlushNoGap, Mode};
+    use mp3lame_encoder::{Bitrate, Builder, DualPcm, FlushGap, Mode};
     use std::f32::consts::TAU;
 
     let sr = 44_100u32;
@@ -347,7 +347,7 @@ fn probe_xing_marker_location() {
         )
         .expect("encode_to_vec");
     encoder
-        .flush_to_vec::<FlushNoGap>(&mut mp3_out)
+        .flush_to_vec::<FlushGap>(&mut mp3_out)
         .expect("flush_to_vec");
 
     // Get finalized Lame tag (overrides placeholder bytes in mp3_out[0..tag_size]).

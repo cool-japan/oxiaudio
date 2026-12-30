@@ -9,17 +9,17 @@
 > This crate is the single deliberate exception to OxiAudio's Pure-Rust policy. The MP3 encoder is **opt-in only**, gated behind the `mp3-encode-lame` feature, and is **never** part of the OxiAudio facade's default feature set. With the feature disabled, the crate compiles with no C dependency and exposes only `compute_replaygain_gain_approx`.
 >
 > - **Licensing:** Enabling `mp3-encode-lame` links `libmp3lame`, which is **LGPL-2.1+**. Static linking imposes LGPL relinking obligations on downstream binaries — review the LGPL terms before shipping.
-> - **`unsafe`:** The Rust layer is `#![forbid(unsafe_code)]`. All C FFI (including any `unsafe set_len`) is fully isolated inside `mp3lame-encoder` / `mp3lame-sys`; callers of this crate never touch `unsafe`.
+> - **`unsafe`:** The Rust layer is `#![deny(unsafe_code)]` with one exception: the call that sets the average bitrate of LAME (`lame_set_VBR_mean_bitrate_kbps`), for which `mp3lame-encoder` has no safe function. All other C FFI is inside `mp3lame-encoder` / `mp3lame-sys`; callers of this crate never touch `unsafe`.
 
 ## Installation
 
 ```toml
 [dependencies]
 # ReplayGain helper only — Pure Rust, no LAME linkage:
-oxiaudio-encode-mp3-lame = "0.2.2"
+oxiaudio-encode-mp3-lame = "0.2.3"
 
 # Full LAME MP3 encoding (LGPL, FFI):
-oxiaudio-encode-mp3-lame = { version = "0.2.2", features = ["mp3-encode-lame"] }
+oxiaudio-encode-mp3-lame = { version = "0.2.3", features = ["mp3-encode-lame"] }
 ```
 
 This crate is **not** reachable through the `oxiaudio` facade — the facade has no
@@ -27,8 +27,8 @@ This crate is **not** reachable through the `oxiaudio` facade — the facade has
 facade, when you need MP3 encoding:
 
 ```toml
-oxiaudio = "0.2.2"
-oxiaudio-encode-mp3-lame = { version = "0.2.2", features = ["mp3-encode-lame"] }
+oxiaudio = "0.2.3"
+oxiaudio-encode-mp3-lame = { version = "0.2.3", features = ["mp3-encode-lame"] }
 ```
 
 ## Quick Start

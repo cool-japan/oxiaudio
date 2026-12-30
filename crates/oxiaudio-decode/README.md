@@ -11,13 +11,13 @@ The crate is `#![deny(unsafe_code)]`; the only `unsafe` lives behind the optiona
 
 ```toml
 [dependencies]
-oxiaudio-decode = "0.2.2"
+oxiaudio-decode = "0.2.3"
 
 # With memory-mapped file decoding (decode_file_mmap):
-oxiaudio-decode = { version = "0.2.2", features = ["mmap"] }
+oxiaudio-decode = { version = "0.2.3", features = ["mmap"] }
 
 # With the pure-Rust OGG Opus decoder:
-oxiaudio-decode = { version = "0.2.2", features = ["opus"] }
+oxiaudio-decode = { version = "0.2.3", features = ["opus"] }
 ```
 
 ## Quick Start
@@ -136,7 +136,7 @@ Chunked, low-memory decoding that yields fixed-size blocks from an internal FIFO
 
 | Item | Description |
 |------|-------------|
-| `decode_wavpack(data)` / `decode_wavpack_file(path)` | Decode WavPack to `AudioBuffer<f32>` |
+| `decode_wavpack(data)` / `decode_wavpack_file(path)` | Decode lossless WavPack (8 to 32-bit integers, floats) to `AudioBuffer<f32>`; checksums are compared |
 | `WAVPACK_MAGIC` | `wvpk` magic-byte constant |
 
 ### Raw PCM (`raw`)

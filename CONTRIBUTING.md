@@ -64,8 +64,9 @@ These are hard requirements, not suggestions:
   **never** cause a panic, abort, hang, or unbounded allocation. New decoders
   must be accompanied by a fuzz property in
   `crates/oxiaudio-integration-tests/tests/fuzz_decoders.rs`.
-- **No `unsafe`.** Crates build under `#![deny(unsafe_code)]`. The sole
-  exception is the opt-in, non-default `mmap` feature; do not introduce new
+- **No `unsafe`.** Crates build under `#![deny(unsafe_code)]`. The only
+  exceptions are the opt-in, non-default `mmap` feature and one call that sets the
+  average bitrate in `oxiaudio-encode-mp3-lame`; do not introduce new
   `unsafe` without prior discussion, and document any that is unavoidable.
 - **Workspace-managed dependencies.** Declare dependencies in the root
   `Cargo.toml` `[workspace.dependencies]` and reference them from member crates

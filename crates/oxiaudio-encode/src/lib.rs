@@ -5,6 +5,7 @@ pub mod aac_m4a;
 mod aiff;
 mod apev2;
 mod au;
+mod flac_block;
 mod flac_meta;
 mod flac_picture;
 mod flac_streaming;

@@ -11,10 +11,10 @@ This crate carries no MP3 encoder. MP3 encoding is opt-in via the separate `oxia
 
 ```toml
 [dependencies]
-oxiaudio-encode = "0.2.2"
+oxiaudio-encode = "0.2.3"
 
 # MP3 encoding is NOT in this crate; depend on `oxiaudio-encode-mp3-lame` directly:
-# oxiaudio-encode-mp3-lame = { version = "0.2.2", features = ["mp3-encode-lame"] }
+# oxiaudio-encode-mp3-lame = { version = "0.2.3", features = ["mp3-encode-lame"] }
 ```
 
 ## Quick Start
@@ -99,7 +99,7 @@ All functions accept an `AudioBuffer<f32>` and return `Result<_, oxiaudio_core::
 | `encode_flac` / `encode_flac_with_level` / `encode_flac_with_config` | fn | Encode to a `Write+Seek` |
 | `encode_flac_to_vec` | fn | Encode and return `Vec<u8>` |
 | `encode_flac_with_progress` | fn | Encode with a progress callback |
-| `encode_flac_parallel` | fn | Rayon-parallel f32→i32 conversion, then sequential flacenc |
+| `encode_flac_parallel` | fn | Short form for a level and a bit depth; every FLAC function uses several threads |
 | `FlacStreamEncoder` | struct | Buffering streaming encoder (accumulates, encodes on `finalize`) |
 | `FlacStreamingEncoder` | struct | True-streaming encoder (encodes frames immediately) |
 | `FlacMetaConfig` | struct | FLAC + Vorbis-comment metadata configuration |

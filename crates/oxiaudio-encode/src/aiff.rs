@@ -321,6 +321,11 @@ impl<W: Write + Seek> AiffStreamEncoder<W> {
 
         // SSND ckDataSize = offset(4) + blockSize(4) + pcm_bytes
         let ssnd_data_size = pcm_bytes + 8;
+        // Chunks begin at even positions; the padding byte is not part of the size of the chunk
+        let pad = ssnd_data_size % 2;
+        if pad == 1 {
+            self.writer.write_all(&[0]).map_err(OxiAudioError::Io)?;
+        }
 
         // ── Patch SSND ckDataSize ──
         self.writer
@@ -340,7 +345,7 @@ impl<W: Write + Seek> AiffStreamEncoder<W> {
 
         // ── Patch FORM ckDataSize ──
         // FORM payload = "AIFF"(4) + COMM header(8) + COMM data(18) + SSND header(8) + ssnd_data_size
-        let form_size = 4u64 + 8 + 18 + 8 + ssnd_data_size;
+        let form_size = 4u64 + 8 + 18 + 8 + ssnd_data_size + pad;
         self.writer
             .seek(SeekFrom::Start(self.form_size_pos))
             .map_err(OxiAudioError::Io)?;
@@ -412,7 +417,8 @@ pub fn encode_aiff_with_metadata<W: Write + Seek>(
     let ssnd_payload = 8u64 + pcm_bytes; // offset(4) + blockSize(4) + data
 
     // FORM payload = "AIFF"(4) + COMM(26) + text_chunks + SSND(8 + ssnd_payload)
-    let form_payload = 4u64 + 26 + text_bytes.len() as u64 + 8 + ssnd_payload;
+    let pad = ssnd_payload % 2; // chunks begin at even positions
+    let form_payload = 4u64 + 26 + text_bytes.len() as u64 + 8 + ssnd_payload + pad;
 
     // ── FORM header ──
     writer.write_all(b"FORM").map_err(OxiAudioError::Io)?;
@@ -471,6 +477,9 @@ pub fn encode_aiff_with_metadata<W: Write + Seek>(
                 writer.write_all(&b[1..4]).map_err(OxiAudioError::Io)?;
             }
         }
+    }
+    if pad == 1 {
+        writer.write_all(&[0]).map_err(OxiAudioError::Io)?;
     }
 
     Ok(())
