@@ -4,17 +4,12 @@ Workspace-wide task list. Individual sub-crate TODOs live under `crates/<crate>/
 
 ## Next version
 
-In 0.2.3 done, or still open:
-
-- [x] LAME: the target of the average bitrate; the end of MP3 files
-- [x] AIFF, AIFF-C: padding byte after SSND data of odd length, in the writers and the reader
-- [x] WavPack: new decoder; the old one read the wrong flags and refused the files of ffmpeg
 - [ ] WavPack: lossy files, `.wvc`, DSD, the extended 32-bit mode of 5.5; seeking
 - [ ] `ChannelLayout`: 3, 5, 7, 9, 10 and 11 channels become `Stereo`
 - [ ] `oxiaudio_encode::apply_tpdf_dither`: its noise is 1/4 of a step, its text says half
 - [ ] FLAC above 96 kHz (`StreamInfo` of `flacenc` refuses it; `flac_block.rs` can write the blocks), FLAC files without samples when reading (Symphonia)
 
-## Current Status (as of 2026-12-30, v0.2.3)
+## Current Status (as of 2026-12-30, v0.2.4, in development)
 
 All M0–M23 milestones are **complete**. Full release-gate sweep re-measured 2026-12-30 against the
 working tree:

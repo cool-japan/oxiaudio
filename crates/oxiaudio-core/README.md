@@ -11,10 +11,10 @@ The crate is **100% Pure Rust** with `#![forbid(unsafe_code)]`. Its only runtime
 
 ```toml
 [dependencies]
-oxiaudio-core = "0.2.3"
+oxiaudio-core = "0.2.4"
 
 # With serde derives on the public data types:
-oxiaudio-core = { version = "0.2.3", features = ["serde"] }
+oxiaudio-core = { version = "0.2.4", features = ["serde"] }
 ```
 
 ## Quick Start
