@@ -2,7 +2,7 @@
 
 Pure-Rust audio processing workspace: decode, encode, DSP effects, and spectral analysis.
 
-**Version:** 0.2.2 | **MSRV:** 1.87 | **License:** Apache-2.0
+**Version:** 0.2.3 | **MSRV:** 1.87 | **License:** Apache-2.0
 
 ## Format Support
 
