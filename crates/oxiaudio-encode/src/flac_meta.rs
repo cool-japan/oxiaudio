@@ -1,14 +1,7 @@
-/// FLAC Vorbis comment metadata support.
-///
-/// Uses `flacenc`'s `add_metadata_block` API with `MetadataBlockData::new_unknown(4, payload)`
-/// to embed a VORBIS_COMMENT (type 4) metadata block in the FLAC stream.
-use flacenc::bitsink::ByteSink;
-use flacenc::component::{BitRepr, MetadataBlockData};
-use flacenc::error::Verify;
-use flacenc::source::MemSource;
+//! FLAC with metadata: Vorbis comments (block type 4), a seek table (type 3), and the MD5 in STREAMINFO.
 use oxiaudio_core::{AudioBuffer, OxiAudioError};
 
-use crate::flac_core::{block_size_for_level, clamp_flac_bits, flac_full_scale};
+use crate::flac_writer::{check_finite, quantize, write_flac, Metadata};
 
 /// Configuration for FLAC encoding with optional Vorbis comment metadata.
 ///
@@ -66,7 +59,7 @@ impl Default for FlacMetaConfig {
 ///   length: u32 LE      (byte length of "KEY=value")
 ///   data:   [u8]        (UTF-8 "KEY=value", no null)
 /// ```
-fn build_vorbis_comment_payload(comments: &[(String, String)]) -> Vec<u8> {
+pub(crate) fn build_vorbis_comment_payload(comments: &[(String, String)]) -> Vec<u8> {
     const VENDOR: &str = concat!("OxiAudio ", env!("CARGO_PKG_VERSION"));
     let vendor_bytes = VENDOR.as_bytes();
 
@@ -96,11 +89,12 @@ fn build_vorbis_comment_payload(comments: &[(String, String)]) -> Vec<u8> {
 /// Encode `buf` to FLAC with Vorbis comment metadata.
 ///
 /// The Vorbis comment block (type 4) is inserted immediately after the mandatory
-/// STREAMINFO block using `flacenc`'s `Stream::add_metadata_block` API.
+/// STREAMINFO block. Samples are converted as described at [`FlacEncoder`][crate::FlacEncoder].
 ///
 /// # Errors
 ///
-/// Returns [`OxiAudioError`] on configuration, encode, or I/O failure.
+/// Returns [`OxiAudioError`] on configuration, encode, or I/O failure, or if the comments
+/// are larger than a FLAC metadata block can be (16 MiB).
 ///
 /// # Examples
 ///
@@ -135,54 +129,21 @@ pub fn encode_flac_with_metadata<W: std::io::Write + std::io::Seek>(
     mut writer: W,
     config: &FlacMetaConfig,
 ) -> Result<(), OxiAudioError> {
-    let channels = buf.channels.channel_count();
-    let block_size = block_size_for_level(config.compression_level);
-    let bits = clamp_flac_bits(config.bits_per_sample);
-    let scale = flac_full_scale(bits);
+    write_flac(
+        buf,
+        config.compression_level,
+        config.bits_per_sample,
+        &comment_blocks(config),
+        &mut writer,
+    )
+}
 
-    // Convert f32 samples to signed i32 interleaved PCM at the configured bit depth.
-    let pcm: Vec<i32> = buf
-        .samples
-        .iter()
-        .map(|&s| (s.clamp(-1.0, 1.0) * scale) as i32)
-        .collect();
-
-    let source = MemSource::from_samples(&pcm, channels, bits as usize, buf.sample_rate as usize);
-
-    let mut cfg = flacenc::config::Encoder::default();
-    cfg.block_size = block_size;
-    let cfg = cfg
-        .into_verified()
-        .map_err(|(_, e)| OxiAudioError::Encode(e.to_string()))?;
-
-    let mut stream = flacenc::encode_with_fixed_block_size(&cfg, source, block_size)
-        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-
-    // Fix up block sizes to ensure the STREAMINFO signals fixed-blocksize mode
-    // (same workaround as FlacEncoder).
-    stream
-        .stream_info_mut()
-        .set_block_sizes(block_size, block_size)
-        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-
-    // Build and inject the Vorbis comment block (type 4).
-    if !config.comments.is_empty() {
-        let payload = build_vorbis_comment_payload(&config.comments);
-        let metadata_block = MetadataBlockData::new_unknown(4, &payload)
-            .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-        stream.add_metadata_block(metadata_block);
+/// The Vorbis comment block for `config`, or none without comments.
+pub(crate) fn comment_blocks(config: &FlacMetaConfig) -> Vec<Metadata> {
+    if config.comments.is_empty() {
+        return Vec::new();
     }
-
-    let mut sink = ByteSink::with_capacity(stream.count_bits());
-    stream
-        .write(&mut sink)
-        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-
-    writer
-        .write_all(sink.as_slice())
-        .map_err(OxiAudioError::Io)?;
-
-    Ok(())
+    vec![(4, build_vorbis_comment_payload(&config.comments))]
 }
 
 // ─── SEEKTABLE support ─────────────────────────────────────────────────────────
@@ -247,52 +208,16 @@ pub fn encode_flac_with_seektable<W: std::io::Write + std::io::Seek>(
     mut writer: W,
     compression_level: u8,
 ) -> Result<(), OxiAudioError> {
-    let channels = buf.channels.channel_count();
-    let block_size = block_size_for_level(compression_level);
-    let bits = clamp_flac_bits(16); // 16-bit is the standard SEEKTABLE use-case
-    let scale = flac_full_scale(bits);
-
-    let pcm: Vec<i32> = buf
+    let frames = buf
         .samples
-        .iter()
-        .map(|&s| (s.clamp(-1.0, 1.0) * scale) as i32)
-        .collect();
-
-    let source = MemSource::from_samples(&pcm, channels, bits as usize, buf.sample_rate as usize);
-
-    let mut cfg = flacenc::config::Encoder::default();
-    cfg.block_size = block_size;
-    let cfg = cfg
-        .into_verified()
-        .map_err(|(_, e)| OxiAudioError::Encode(e.to_string()))?;
-
-    let mut stream = flacenc::encode_with_fixed_block_size(&cfg, source, block_size)
-        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-
-    stream
-        .stream_info_mut()
-        .set_block_sizes(block_size, block_size)
-        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-
-    // Build and inject the SEEKTABLE block (type 3).
-    let total_frames = buf.samples.len().checked_div(channels).unwrap_or(0);
+        .len()
+        .checked_div(buf.channels.channel_count())
+        .unwrap_or(0);
     let seek_granularity = (buf.sample_rate as usize).max(1);
-    let n_seekpoints = total_frames.div_ceil(seek_granularity).max(1);
-    let payload = build_seektable_payload(n_seekpoints);
-    let seektable_block = MetadataBlockData::new_unknown(3, &payload)
-        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-    stream.add_metadata_block(seektable_block);
-
-    let mut sink = ByteSink::with_capacity(stream.count_bits());
-    stream
-        .write(&mut sink)
-        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-
-    writer
-        .write_all(sink.as_slice())
-        .map_err(OxiAudioError::Io)?;
-
-    Ok(())
+    let n_seekpoints = frames.div_ceil(seek_granularity).max(1);
+    let seek_table = (3, build_seektable_payload(n_seekpoints));
+    // 16-bit is the standard SEEKTABLE use-case
+    write_flac(buf, compression_level, 16, &[seek_table], &mut writer)
 }
 
 /// File-based convenience wrapper for [`encode_flac_with_seektable`].
@@ -398,13 +323,13 @@ pub(crate) fn md5(data: &[u8]) -> [u8; 16] {
     digest
 }
 
-/// Inject the correct MD5 checksum into a FLAC byte stream's STREAMINFO block.
+/// Write the MD5 of `original_buf` into the STREAMINFO block of a FLAC file.
 ///
-/// The MD5 is computed from the original `AudioBuffer<f32>` samples converted to
-/// 16-bit signed little-endian integers (the format used by our 16-bit FLAC paths).
-///
-/// The function modifies `flac_bytes` in-place. It validates the `fLaC` magic and
-/// that the first metadata block is STREAMINFO (type 0) before patching bytes `[34..50]`.
+/// Every FLAC function of this crate already stores the right MD5; this one is for files whose
+/// field is empty or wrong. The samples are converted as described at
+/// [`FlacEncoder`][crate::FlacEncoder], at the bit depth that STREAMINFO names: the result is right
+/// if `flac_bytes` was written from `original_buf` with that scale. It is not for files of
+/// OxiAudio 0.2.1 or older, which used another one.
 ///
 /// FLAC binary layout (from the start of the file):
 /// ```text
@@ -416,66 +341,59 @@ pub(crate) fn md5(data: &[u8]) -> [u8; 16] {
 ///   [12..15]  min_frame_size (24-bit BE)
 ///   [15..18]  max_frame_size (24-bit BE)
 ///   [18..26]  packed: sample_rate(20b)|ch-1(3b)|bps-1(5b)|total_samples(36b)
-///   [26..42]  MD5 signature (16 bytes) → injected here as file bytes [34..50]
+///   [26..42]  MD5 of the samples (16 bytes)
 /// ```
 ///
 /// # Errors
 ///
-/// Returns [`OxiAudioError::Encode`] if:
-/// - The stream is too short (< 50 bytes).
+/// Returns [`OxiAudioError::Encode`], without a change of `flac_bytes`, if:
+/// - The stream is too short to hold STREAMINFO (< 42 bytes).
 /// - The `fLaC` magic is absent.
 /// - The first metadata block is not STREAMINFO (type 0).
+/// - A sample is NaN or infinite.
 #[must_use = "discarding the Result ignores inject errors"]
 pub fn inject_flac_md5(
     flac_bytes: &mut [u8],
     original_buf: &oxiaudio_core::AudioBuffer<f32>,
 ) -> Result<(), oxiaudio_core::OxiAudioError> {
-    // Minimum: 4 (magic) + 4 (block header) + 34 (STREAMINFO) + 8 (MD5 field starts at 34, ends at 50)
-    if flac_bytes.len() < 50 {
-        return Err(oxiaudio_core::OxiAudioError::Encode(
-            "FLAC stream too short to contain STREAMINFO MD5 field".to_string(),
+    if flac_bytes.len() < 42 {
+        return Err(OxiAudioError::Encode(
+            "FLAC stream too short to contain STREAMINFO".to_string(),
         ));
     }
     if &flac_bytes[0..4] != b"fLaC" {
-        return Err(oxiaudio_core::OxiAudioError::Encode(
+        return Err(OxiAudioError::Encode(
             "not a FLAC stream (missing fLaC magic)".to_string(),
         ));
     }
     // Byte 4: bit 7 = last-metadata-block flag; bits 6..0 = block type.
     let block_type = flac_bytes[4] & 0x7F;
     if block_type != 0 {
-        return Err(oxiaudio_core::OxiAudioError::Encode(format!(
+        return Err(OxiAudioError::Encode(format!(
             "first FLAC metadata block is not STREAMINFO (type={block_type})"
         )));
     }
+    check_finite(&original_buf.samples, 0)?;
 
-    // Convert samples to i16 LE bytes for MD5 (16-bit encoding path).
-    let sample_bytes: Vec<u8> = original_buf
-        .samples
-        .iter()
-        .flat_map(|&s| {
-            let i = (s.clamp(-1.0, 1.0) * 32767.0).round() as i16;
-            i.to_le_bytes()
-        })
+    // The 5 bits after the sample rate and the channels are the bit depth minus one
+    let bits = (((flac_bytes[20] & 1) << 4) | (flac_bytes[21] >> 4)) + 1;
+    let bytes_per_sample = usize::from(bits.div_ceil(8));
+    let sample_bytes: Vec<u8> = quantize(&original_buf.samples, bits)
+        .into_iter()
+        .flat_map(|s| s.to_le_bytes().into_iter().take(bytes_per_sample))
         .collect();
-
-    let digest = md5(&sample_bytes);
-
-    // STREAMINFO payload starts at byte 8; MD5 is at payload offset 26.
-    // File byte offset: 8 + 26 = 34. MD5 occupies bytes [34..50].
-    flac_bytes[34..50].copy_from_slice(&digest);
+    flac_bytes[26..42].copy_from_slice(&md5(&sample_bytes));
     Ok(())
 }
 
 /// Encode an `AudioBuffer<f32>` to FLAC bytes with a correct MD5 in STREAMINFO.
 ///
-/// Uses 16-bit PCM encoding at compression level 5 (the standard FLAC path). The
-/// MD5 is computed from the same 16-bit signed LE representation passed to the
-/// encoder, then injected into the STREAMINFO block.
+/// Uses 16-bit PCM encoding at compression level 5 (the standard FLAC path) and a
+/// placeholder seek table. All FLAC functions store the MD5; this one returns bytes.
 ///
 /// # Errors
 ///
-/// Returns [`OxiAudioError`] on configuration, encode, or injection failure.
+/// Returns [`OxiAudioError`] on configuration or encode failure.
 ///
 /// # Examples
 ///
@@ -493,30 +411,24 @@ pub fn inject_flac_md5(
 /// };
 /// let bytes = encode_flac_with_md5(&buf).unwrap();
 /// assert_eq!(&bytes[..4], b"fLaC");
-/// assert!(bytes[34..50].iter().any(|&b| b != 0), "MD5 must be non-zero");
+/// assert!(bytes[26..42].iter().any(|&b| b != 0), "MD5 must be non-zero");
 /// ```
 #[must_use = "discarding the Result ignores encode errors"]
 pub fn encode_flac_with_md5(
     buf: &oxiaudio_core::AudioBuffer<f32>,
 ) -> Result<Vec<u8>, oxiaudio_core::OxiAudioError> {
-    use std::io::Cursor;
-    let mut out: Vec<u8> = Vec::new();
-    {
-        let cursor = Cursor::new(&mut out);
-        encode_flac_with_seektable(buf, cursor, 5)?;
-    }
-    inject_flac_md5(&mut out, buf)?;
-    Ok(out)
+    let mut out = std::io::Cursor::new(Vec::new());
+    encode_flac_with_seektable(buf, &mut out, 5)?;
+    Ok(out.into_inner())
 }
 
 /// Encode an `AudioBuffer<f32>` to a FLAC file with a correct MD5 in STREAMINFO.
 ///
-/// Creates or truncates the file at `path`. The MD5 is computed from the 16-bit
-/// signed LE representation and injected after encoding.
+/// Creates or truncates the file at `path`, after encoding.
 ///
 /// # Errors
 ///
-/// Returns [`OxiAudioError`] on file creation, encode, or injection failure.
+/// Returns [`OxiAudioError`] on file creation or encode failure.
 #[must_use = "discarding the Result ignores encode errors"]
 pub fn encode_flac_with_md5_file(
     buf: &oxiaudio_core::AudioBuffer<f32>,
@@ -718,7 +630,7 @@ mod tests {
     }
 
     /// Encoding a 0.5 s sine wave to FLAC, then injecting the MD5, must produce
-    /// non-zero bytes at the STREAMINFO MD5 field ([34..50]).
+    /// non-zero bytes at the STREAMINFO MD5 field ([26..42]).
     #[test]
     fn test_inject_flac_md5_non_zero() {
         let n = 44_100 / 2; // 0.5 seconds mono
@@ -734,7 +646,7 @@ mod tests {
         assert_eq!(&bytes[..4], b"fLaC", "must start with fLaC magic");
         // MD5 field must be non-zero for a non-silent signal
         assert!(
-            bytes[34..50].iter().any(|&b| b != 0),
+            bytes[26..42].iter().any(|&b| b != 0),
             "STREAMINFO MD5 field must be non-zero for a 440 Hz sine wave"
         );
     }
@@ -754,18 +666,18 @@ mod tests {
         };
         let bytes = encode_flac_with_md5(&buf).expect("encode_flac_with_md5 must succeed");
 
-        // Reconstruct i16 LE bytes the same way inject_flac_md5 does.
+        // The 16-bit samples that the file must hold.
         let sample_bytes: Vec<u8> = buf
             .samples
             .iter()
             .flat_map(|&s| {
-                let i = (s.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+                let i = (s * 32768.0).round() as i16;
                 i.to_le_bytes()
             })
             .collect();
         let expected = md5(&sample_bytes);
         assert_eq!(
-            &bytes[34..50],
+            &bytes[26..42],
             &expected,
             "STREAMINFO MD5 must match re-computed digest"
         );
@@ -812,7 +724,7 @@ mod tests {
         let bytes = std::fs::read(&tmp).expect("temp file must exist");
         assert_eq!(&bytes[..4], b"fLaC", "file must start with fLaC magic");
         assert!(
-            bytes[34..50].iter().any(|&b| b != 0),
+            bytes[26..42].iter().any(|&b| b != 0),
             "STREAMINFO MD5 field in file must be non-zero"
         );
         let _ = std::fs::remove_file(&tmp);

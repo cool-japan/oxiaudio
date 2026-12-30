@@ -4,7 +4,7 @@ use mp3lame_encoder::{
     max_required_buffer_size, Bitrate, Builder, DualPcm, Encoder, FlushNoGap, Mode, MonoPcm,
     Quality, VbrMode,
 };
-use oxiaudio_core::{AudioBuffer, AudioEncoder, ChannelLayout, OxiAudioError};
+use oxiaudio_core::{AudioBuffer, AudioEncoder, ChannelLayout, OxiAudioError, Sample};
 use std::io::Write;
 
 use super::id3v2;
@@ -366,7 +366,7 @@ impl AudioEncoder for LameMp3Encoder {
         let mut encoder = build_lame_encoder(self, buf.sample_rate, channels, is_mono)?;
 
         // f32 → i16 conversion.
-        let to_i16 = |s: f32| -> i16 { (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16 };
+        let to_i16 = i16::from_f32;
 
         let src_is_stereo = matches!(buf.channels, ChannelLayout::Stereo);
 

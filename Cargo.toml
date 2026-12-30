@@ -11,29 +11,29 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
-rust-version = "1.80"
-authors = ["COOLJAPAN OU (Team Kitasan)"]
+rust-version = "1.87"
+authors = ["COOLJAPAN OU (Team KitaSan)"]
 license = "Apache-2.0"
 repository = "https://github.com/cool-japan/oxiaudio"
 description = "OxiAudio is the COOLJAPAN Pure-Rust audio codec + DSP layer."
 
 [workspace.dependencies]
 # workspace internal
-oxiaudio-core            = { path = "crates/oxiaudio-core",            version = "0.2.1" }
-oxiaudio-decode          = { path = "crates/oxiaudio-decode",          version = "0.2.1" }
-oxiaudio-encode          = { path = "crates/oxiaudio-encode",          version = "0.2.1" }
-oxiaudio-encode-mp3-lame = { path = "crates/oxiaudio-encode-mp3-lame", version = "0.2.1" }
-oxiaudio-dsp             = { path = "crates/oxiaudio-dsp",             version = "0.2.1" }
+oxiaudio-core            = { path = "crates/oxiaudio-core",            version = "0.2.2" }
+oxiaudio-decode          = { path = "crates/oxiaudio-decode",          version = "0.2.2" }
+oxiaudio-encode          = { path = "crates/oxiaudio-encode",          version = "0.2.2" }
+oxiaudio-encode-mp3-lame = { path = "crates/oxiaudio-encode-mp3-lame", version = "0.2.2" }
+oxiaudio-dsp             = { path = "crates/oxiaudio-dsp",             version = "0.2.2" }
 # external — Pure Rust
-thiserror = { version = "2.0.18" }
-serde      = { version = "1.0.228", default-features = false, features = ["derive", "alloc"] }
+thiserror = { version = "2.0.27" }
+serde      = { version = "1.0.230", default-features = false, features = ["derive", "alloc"] }
 serde_json = { version = "1.0", default-features = false, features = ["std"] }
-symphonia  = { version = "0.6.0", default-features = false, features = ["mp3","flac","vorbis","ogg","wav","aac","alac","pcm","isomp4"] }
+symphonia  = { version = "0.6.1", default-features = false, features = ["mp3","flac","vorbis","ogg","wav","aac","alac","pcm","isomp4"] }
 hound      = { version = "3.5.1" }
 flacenc    = { version = "0.5.1" }
-rubato     = { version = "3.0.0" }
+rubato     = { version = "5.2.0" }
 dasp       = { version = "0.11.0", default-features = false, features = ["std"] }
 dasp_frame  = { version = "0.11.0", default-features = false, features = ["std"] }
 dasp_signal = { version = "0.11.0", default-features = false, features = ["std"] }
@@ -41,7 +41,7 @@ oxifft     = { version = "0.4.2" }
 criterion  = { version = "0.8.2" }
 rayon      = { version = "1.12.0" }
 # external — FFI (must be optional in member crates)
-mp3lame-encoder = { version = "0.2.4", features = ["std"] }
+mp3lame-encoder = { version = "0.3.0", features = ["std"] }
 proptest = { version = "1" }
 log        = { version = "0.4" }
 memmap2    = { version = "0.9" }

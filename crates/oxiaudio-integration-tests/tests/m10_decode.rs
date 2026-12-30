@@ -23,7 +23,7 @@ fn make_aiff_with_metadata(title: &str, artist: &str) -> Vec<u8> {
     let pad_str = |s: &str| -> Vec<u8> {
         let mut v = s.as_bytes().to_vec();
         // even-boundary pad per AIFF spec (pad *payload* to even)
-        if v.len() % 2 != 0 {
+        if !v.len().is_multiple_of(2) {
             v.push(0);
         }
         v
@@ -59,7 +59,7 @@ fn make_aiff_with_metadata(title: &str, artist: &str) -> Vec<u8> {
     out.extend_from_slice(&(title_raw.len() as u32).to_be_bytes());
     out.extend_from_slice(title_raw);
     // Pad to even boundary after the chunk
-    if title_raw.len() % 2 != 0 {
+    if !title_raw.len().is_multiple_of(2) {
         out.push(0);
     }
 
@@ -67,7 +67,7 @@ fn make_aiff_with_metadata(title: &str, artist: &str) -> Vec<u8> {
     let artist_raw = artist.as_bytes();
     out.extend_from_slice(&(artist_raw.len() as u32).to_be_bytes());
     out.extend_from_slice(artist_raw);
-    if artist_raw.len() % 2 != 0 {
+    if !artist_raw.len().is_multiple_of(2) {
         out.push(0);
     }
 

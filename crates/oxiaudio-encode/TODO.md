@@ -12,8 +12,8 @@ decode, evidenced by `tests/silk_internal_roundtrip.rs` bit-exactness rather tha
 sweep), and hybrid's low band is still an inactive SILK silence frame. See the `opus_encoder` /
 `opus_celt` / `opus_silk_encode` module docs for the measured caveats. MP3 encoding is **not** here — it lives in the separate opt-in
 `oxiaudio-encode-mp3-lame` quarantine crate.
-14,786 SLOC of production code across 31 source files in `src/` (`tokei crates/oxiaudio-encode/src`,
-Code column, measured 2026-08-06); 367 tests passing with default features, 372 with
+14,769 SLOC of production code across 32 source files in `src/` (`tokei crates/oxiaudio-encode/src`,
+Code column, measured 2026-12-30); 372 tests passing with default features, 377 with
 `--all-features`.
 
 ## Core Implementation

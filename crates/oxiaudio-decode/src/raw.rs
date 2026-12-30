@@ -3,7 +3,7 @@
 use std::io::{self, Read};
 use std::path::Path;
 
-use oxiaudio_core::{AudioBuffer, ChannelLayout, OxiAudioError, SampleFormat};
+use oxiaudio_core::{AudioBuffer, ChannelLayout, OxiAudioError, Sample, SampleFormat};
 
 /// Configuration for decoding raw PCM audio data.
 #[derive(Debug, Clone)]
@@ -41,9 +41,11 @@ fn skip_bytes<R: Read>(reader: &mut R, mut n: usize) -> io::Result<()> {
 /// | [`SampleFormat`] | Bytes | Conversion                      |
 /// |------------------|-------|---------------------------------|
 /// | `U8`             | 1     | `(byte - 128) / 128.0`          |
-/// | `I16`            | 2     | `value / 32767.0`               |
-/// | `I32`            | 4     | `value / 2147483647.0`          |
+/// | `I16`            | 2     | `value / 32768.0`               |
+/// | `I32`            | 4     | `value / 2147483648.0`          |
 /// | `F32`            | 4     | passthrough (no normalization)  |
+///
+/// `U8` and `I16` are exact. `f32` holds 24 significant bits: an `I32` value that needs more is rounded.
 ///
 /// `I24` is **not** supported for raw PCM (use the AIFF or AU decoders).
 ///
@@ -66,7 +68,7 @@ pub fn decode_raw_pcm<R: Read>(
             loop {
                 match reader.read_exact(&mut buf) {
                     Ok(()) => {
-                        let s = (buf[0] as f32 - 128.0) / 128.0;
+                        let s = buf[0].to_f32();
                         out.push(s);
                     }
                     Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
@@ -86,7 +88,7 @@ pub fn decode_raw_pcm<R: Read>(
                         } else {
                             i16::from_be_bytes(buf)
                         };
-                        let s = raw as f32 / i16::MAX as f32;
+                        let s = raw.to_f32();
                         out.push(s);
                     }
                     Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
@@ -106,7 +108,7 @@ pub fn decode_raw_pcm<R: Read>(
                         } else {
                             i32::from_be_bytes(buf)
                         };
-                        let s = raw as f32 / i32::MAX as f32;
+                        let s = raw.to_f32();
                         out.push(s);
                     }
                     Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,

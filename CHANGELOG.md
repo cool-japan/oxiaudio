@@ -3,6 +3,121 @@
 All notable changes to OxiAudio are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
+## [0.2.2] - 2026-12-30
+
+### Fixed
+All of these exist in every version from 0.1.0 to 0.2.1.
+
+#### Samples of all uncompressed formats
+
+- **Integer samples did not return bit for bit.** WAV, AIFF, AIFF-C and AU files were written with a
+  scale of 127, 32767 or 8388607 and the rest was cut off, while other programs, and OxiAudio itself
+  for WAV and FLAC, divide by 128, 32768 or 8388608: nearly every sample of a file that was read and
+  written again was one step closer to zero, and `-1.0` did not reach the lowest value. There is one
+  rule now, in one place (`oxiaudio_core::pcm_to_f32` and `f32_to_pcm`): an integer of `n` bits is
+  divided by 2^(n - 1); a float is multiplied by 2^(n - 1), rounded, and limited to the range.
+  Every sample of 8, 16 and 24 bits returns exactly, and every one of these formats converts into
+  every other, and into FLAC, without a change. ffmpeg reads the same integers.
+- **AIFF files of 8 bits were read wrongly**, every sample by half of the range: AIFF stores 8 bits
+  with a sign, unlike WAV, but they were read as unsigned, so that silence became `-1.0`.
+- **µ-law and A-law in AIFF-C were wrong**, as were the public `ulaw_to_linear` and
+  `alaw_to_linear`: every µ-law code (silence was -16, the largest value 31600 instead of 32124) and
+  192 of the 256 A-law codes (by up to 504 of 32768). They follow ITU-T G.711 now. The same codes in
+  WAV files were always read correctly.
+
+#### FLAC
+
+- **`inject_flac_md5` damaged the file it was given**: it wrote the MD5 8 bytes too far, over the
+  first 8 bytes of whatever follows STREAMINFO. It now writes to the right place and uses the bit
+  depth of the file (it always took 16 bits).
+  - Files of `encode_flac_with_md5` and `encode_flac_with_md5_file` could not be opened, neither by
+    ffmpeg nor by OxiAudio: the header of their seek table was overwritten. Their audio is intact.
+    To repair one, set (counting from 0) bytes 26 to 41 to 0, byte 42 to 0x83, bytes 43 to 45 to 18
+    times the number of seconds (the length, rounded up to whole seconds; big-endian), and bytes 46
+    to 49 to 0xFF.
+  - Do not use that recipe for other files that were passed to `inject_flac_md5`. In a file of
+    `encode_flac` or `FlacEncoder` the start of the first audio block was overwritten, and that block is
+    lost; with tags or pictures it was the header of that block of metadata. Write these files again
+    from their source.
+- **Loud audio of 20 or 24 bits could become far larger than its samples, up to gigabytes for a
+  second of sound**, in memory and on disk (24 bits is the default of `encode_flac`). White noise
+  at -6 dB grew by a factor of over 1,000, and 1.5 MB of ordinary speech at level 8 became
+  102 MB. No block is larger than its plain samples now, and its size is known before a byte of it is
+  made. The samples in the large files are not damaged by this.
+- **Samples did not return bit for bit.** They were multiplied by 32767 or 8388607 and cut, while
+  readers divide by 32768 or 8388608: nearly every sample of a file that was read and written again
+  as FLAC was one step closer to zero, and `encode_flac_parallel` never reached the highest value.
+  The scale is now 2^(bits - 1), rounded: a sample from a file of the same or a smaller depth comes
+  back exactly. `-1.0` is the lowest value, `+1.0` is limited to the highest one.
+- `FlacStreamingEncoder::finalize` failed when 1 to 31 samples per channel were left for the last
+  block, and its files had no MD5. Both are repaired; its file is the same as that of `FlacEncoder`.
+- A picture or comments of 16 MiB or more gave a file that could not be read; they are an error now.
+- A file without samples named a smallest block of 16,777,215 bytes; it is 0 ("unknown") now.
+- `flacenc` cuts the differences of its linear prediction to 32 bits, which the format does not
+  allow. No file with such differences was found; a block that would have some is now encoded in
+  another way.
+- An error of the last write is reported: the destination is flushed.
+
+#### Resampling
+
+- **`resample` moved the sound and cut its end**, and so did everything that uses it: `resample_quality`,
+  the phase vocoder's pitch shift. The result began with the silence of the filter and lost as much at the end:
+  139 frames (2.9 ms) from 44.1 to 48 kHz, 384 frames (8 ms) from 16 to 48 kHz. The cause was a fault of
+  `rubato` 3.0.0, repaired in 5.0.1. Sound stays within about one frame of its place now.
+- **`pitch_shift_pv` shifted the pitch in the wrong direction**: 12 semitones up made 220 Hz of 440 Hz instead of 880 Hz.
+
+### Changed
+- **NaN and infinity are an error in FLAC** (`OxiAudioError::Encode`, with the index of the sample);
+  they were stored as silence or full scale. Finite samples beyond full scale are limited as before.
+- Samples that do not make whole frames of all channels are an error in FLAC; the rest was dropped,
+  and the MD5 of the file was wrong.
+- All FLAC functions use rayon's threads now, instead of threads that `flacenc` starts.
+- **Values read from AIFF, AU and raw PCM of 16 and 24 bits change by a factor of 32767/32768 or
+  8388607/8388608**, that is 0.0003 dB or less. The highest value is no longer `1.0` but one step
+  below; the lowest is `-1.0` and no longer beyond it. WAV and FLAC were always read like this.
+- Integer samples that are written differ from those of 0.2.1 by at most one step if they came from
+  integers of the same depth, and by at most two steps for other audio (rounding instead of cutting,
+  and the new scale). With 32 bits only the rounding is new. NaN in WAV, AIFF and AU files is silence
+  and infinity is full scale, as before.
+- The conversions of `oxiaudio-core` change with them; names and signatures stay:
+
+  | | 0.2.1 | 0.2.2 |
+  |---|---|---|
+  | `i16::from_f32(-1.0)` | -32767 | -32768 |
+  | `i16::from_f32(0.5)` | 16383 | 16384 |
+  | `u8::from_f32(-1.0)` | 1 | 0 |
+  | `u8::from_f32(0.75)` | 223 | 224 |
+  | `32767_i16.to_f32()` | 1.0 | 0.99996948 |
+  | `(-32768_i16).to_f32()` | -1.0000305 | -1.0 |
+  | `SampleFormat::I16.normalize_i32_to_f32(32767)` | 1.0 | 0.99996948 |
+  | `SampleFormat::I24.normalize_i32_to_f32(8388607)` | 1.0 | 0.99999988 |
+  | `to_i32_24bit()` of 4194305 / 2^23 | 4194304 | 4194305 |
+  | `u8::from_f32` and `AudioBuffer<u8>` from `f32`, NaN | 0 (lowest value) | 128 (silence) |
+
+  `AudioBuffer<i16>` and `AudioBuffer<f32>` convert into each other by the same rule, and
+  `AudioBuffer<u8>` is rounded instead of cut. The conversions of `i32` were right already; `f32`
+  holds 24 of their 32 bits.
+- `decode_to_i16` returns the integers of a file of up to 16 bits; `decode_to_i32` those of a file of
+  up to 24 bits, times 256 or 65536. Before, the louder half of them was one step (of 16
+  or 32 bits) closer to zero.
+- The MP3 encoder (LAME) and the SILK encoder of Opus get samples by the same rule, as libopus does.
+
+- `rubato` 3.0 -> 5.2, `mp3lame-encoder` 0.2 -> 0.3 (only with `mp3-encode-lame`), `symphonia` 0.6.1.
+- The declared minimum Rust version is 1.87, was 1.80: `oxifft` 0.4.2, a dependency since 0.2.1, needs it.
+
+### Added
+- `oxiaudio_core::pcm_to_f32` and `f32_to_pcm`: the conversion between integers of 1 to 32 bits and
+  `f32` that all of OxiAudio uses.
+
+### Known issues
+Older than this version and not repaired in it.
+
+- MP3 with an average bitrate (`LameMode::Abr`, `with_abr`, `encode_mp3_abr`; only with `mp3-encode-lame`): the
+  target has no effect, LAME always aims at 128 kbps. CBR and VBR are not affected.
+- AIFF and AIFF-C: the padding byte after sample data of an odd length (24 bits, mono, odd number of samples) is
+  neither written nor skipped when reading.
+- The WavPack decoder refuses 16-bit files that ffmpeg writes.
+
 ## [0.2.1] - 2026-08-06
 
 ### Added

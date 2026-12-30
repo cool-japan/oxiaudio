@@ -109,7 +109,7 @@ pub fn resample(
 
     let params = SincInterpolationParameters {
         sinc_len,
-        f_cutoff: 0.95,
+        f_cutoff: Some(0.95),
         oversampling_factor: 128,
         interpolation: SincInterpolationType::Cubic,
         window: RubatoWindow::Blackman,
@@ -313,7 +313,7 @@ mod tests {
         assert_eq!(out.channels, ChannelLayout::Stereo);
         let expected_frames = 44_100usize;
         let actual_frames = out.samples.len() / 2;
-        let tolerance = 1_500usize; // resampler intro/flush delay
+        let tolerance = 1usize; // rounding
         assert!(
             actual_frames.abs_diff(expected_frames) <= tolerance,
             "expected ~{expected_frames} frames, got {actual_frames}"

@@ -8,6 +8,7 @@ mod au;
 mod flac_meta;
 mod flac_picture;
 mod flac_streaming;
+mod flac_writer;
 mod id3;
 pub mod ogg;
 pub mod opus_celt;
@@ -95,7 +96,7 @@ pub use flac_core::{
 };
 
 use oxiaudio_core::{
-    AudioBuffer, AudioEncoder, AudioSink, ChannelLayout, OxiAudioError, SampleFormat,
+    AudioBuffer, AudioEncoder, AudioSink, ChannelLayout, OxiAudioError, Sample, SampleFormat,
 };
 
 // ─── AIFF writer ──────────────────────────────────────────────────────────────
@@ -126,6 +127,9 @@ fn f64_to_extended(f: f64) -> [u8; 10] {
 
 /// Write `buf` (f32 `AudioBuffer`) as AIFF (16-bit signed big-endian PCM) to `writer`.
 ///
+/// Samples are multiplied by 32768, rounded, and limited to the range: samples from a file of
+/// 16 bits return bit for bit. NaN becomes 0.
+///
 /// AIFF file structure:
 /// ```text
 /// FORM chunk (container)
@@ -145,7 +149,7 @@ pub fn write_aiff<W: std::io::Write + std::io::Seek>(
         .samples
         .iter()
         .flat_map(|&s| {
-            let v: i16 = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+            let v: i16 = i16::from_f32(s);
             v.to_be_bytes()
         })
         .collect();
@@ -312,96 +316,7 @@ impl<W: std::io::Write + std::io::Seek> WavStreamEncoder<W> {
             .writer
             .as_mut()
             .ok_or_else(|| OxiAudioError::Encode("WavStreamEncoder already finalized".into()))?;
-        match self.bit_depth {
-            WavBitDepth::F32 => {
-                for &s in &buf.samples {
-                    writer
-                        .write_sample(s)
-                        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-                }
-            }
-            WavBitDepth::I16 => {
-                // Pre-convert using chunks_exact so the compiler can auto-vectorize
-                // the conversion loop (SIMD hint via fixed-width chunk iteration).
-                let converted: Vec<i16> = buf
-                    .samples
-                    .chunks_exact(8)
-                    .flat_map(|chunk| {
-                        chunk
-                            .iter()
-                            .map(|&s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
-                    })
-                    .chain(
-                        buf.samples
-                            .chunks_exact(8)
-                            .remainder()
-                            .iter()
-                            .map(|&s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16),
-                    )
-                    .collect();
-                for v in converted {
-                    writer
-                        .write_sample(v)
-                        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-                }
-            }
-            WavBitDepth::I24 => {
-                // Pre-convert using chunks_exact for SIMD auto-vectorization.
-                let converted: Vec<i32> = buf
-                    .samples
-                    .chunks_exact(8)
-                    .flat_map(|chunk| {
-                        chunk
-                            .iter()
-                            .map(|&s| (s.clamp(-1.0, 1.0) * 8_388_607.0_f32) as i32)
-                    })
-                    .chain(
-                        buf.samples
-                            .chunks_exact(8)
-                            .remainder()
-                            .iter()
-                            .map(|&s| (s.clamp(-1.0, 1.0) * 8_388_607.0_f32) as i32),
-                    )
-                    .collect();
-                for v in converted {
-                    writer
-                        .write_sample(v)
-                        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-                }
-            }
-            WavBitDepth::I32 => {
-                // Pre-convert using chunks_exact for SIMD auto-vectorization.
-                let converted: Vec<i32> = buf
-                    .samples
-                    .chunks_exact(8)
-                    .flat_map(|chunk| {
-                        chunk
-                            .iter()
-                            .map(|&s| (s.clamp(-1.0, 1.0) * i32::MAX as f32) as i32)
-                    })
-                    .chain(
-                        buf.samples
-                            .chunks_exact(8)
-                            .remainder()
-                            .iter()
-                            .map(|&s| (s.clamp(-1.0, 1.0) * i32::MAX as f32) as i32),
-                    )
-                    .collect();
-                for v in converted {
-                    writer
-                        .write_sample(v)
-                        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-                }
-            }
-            WavBitDepth::U8 => {
-                for &s in &buf.samples {
-                    let v: i8 = (s.clamp(-1.0, 1.0) * 127.0) as i8;
-                    writer
-                        .write_sample(v)
-                        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-                }
-            }
-        }
+        wav_core::write_samples(writer, &buf.samples, self.bit_depth)?;
         let n_ch = buf.channels.channel_count();
         self.frames_written += (buf.samples.len() / n_ch) as u64;
         Ok(())
@@ -446,9 +361,9 @@ impl<W: std::io::Write + std::io::Seek + Send> StreamEncoder for WavStreamEncode
 ///
 /// # Note
 ///
-/// flacenc's API requires all samples to be available before encoding begins. This encoder
-/// accumulates all chunks in memory and encodes them on [`FlacStreamEncoder::finalize`].
-/// For very large files, prefer [`FlacEncoder::encode`] directly if you can hold the full buffer.
+/// This encoder accumulates all chunks in memory and encodes them on [`FlacStreamEncoder::finalize`].
+/// For very large files, prefer [`FlacStreamingEncoder`], which encodes each block as soon as it is full.
+/// How samples are converted, and which are refused, is described at [`FlacEncoder`].
 ///
 /// # Examples
 ///

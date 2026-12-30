@@ -7,7 +7,7 @@ and the `decode_dsp_encode` / `streaming_transcode` runnable examples. MP3 *enco
 deliberately absent: the facade has no `mp3-encode-lame` feature, so the default build stays
 100% Pure Rust.
 1,545 SLOC of production code across 5 source files in `src/` (`tokei crates/oxiaudio/src`,
-Code column, measured 2026-08-06); 78 tests passing with both default and `--all-features`.
+Code column, measured 2026-12-30); 78 tests passing with both default and `--all-features`.
 Criterion benchmarks in benches/facade_bench.rs.
 
 ## Core Implementation

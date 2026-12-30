@@ -4,8 +4,8 @@
 # flag any construct that isn't available on the workspace's stated MSRV
 # (e.g. `clippy::incompatible_msrv`), and also tunes suggestions such as
 # `manual_let_else` / `manual_strip` to only fire when the suggested
-# replacement is actually usable at 1.80.
-msrv = "1.80"
+# replacement is actually usable at 1.87.
+msrv = "1.87"
 
 # Deliberately NOT set: `disallowed-methods` for `Option::unwrap` /
 # `Result::unwrap` / `.expect()`.

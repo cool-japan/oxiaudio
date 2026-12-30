@@ -1,7 +1,7 @@
 # Contributing to OxiAudio
 
 Thanks for your interest in OxiAudio, the COOLJAPAN pure-Rust audio codec + DSP
-layer maintained by **COOLJAPAN OU (Team Kitasan)**. This document describes the
+layer maintained by **COOLJAPAN OU (Team KitaSan)**. This document describes the
 engineering rules that every change must follow. They are enforced in review and
 by CI, so please check them locally before opening a pull request.
 

@@ -1,12 +1,9 @@
 //! FLAC encoding: `FlacEncoder`, configuration types, convenience functions,
 //! parallel encoding, and two-pass loudness normalization.
 
-use flacenc::bitsink::ByteSink;
-use flacenc::component::BitRepr;
-use flacenc::error::Verify;
-use flacenc::source::MemSource;
 use oxiaudio_core::{AudioBuffer, AudioEncoder, OxiAudioError};
 
+use crate::flac_writer::write_flac;
 use crate::wav_ext;
 use crate::FlacStreamEncoder;
 
@@ -22,11 +19,6 @@ pub(crate) fn clamp_flac_bits(bits: u8) -> u8 {
         18..=21 => 20,
         _ => 24,
     }
-}
-
-/// Full-scale positive integer value for a signed PCM depth (`2^(bits-1) - 1`).
-pub(crate) fn flac_full_scale(bits: u8) -> f32 {
-    ((1i64 << (bits as i64 - 1)) - 1) as f32
 }
 
 /// Maps a compression level in `0..=8` to an appropriate `block_size` for flacenc.
@@ -50,9 +42,9 @@ pub(crate) fn block_size_for_level(level: u8) -> usize {
 /// to `FlacEncoder::with_bits_per_sample`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlacBitDepth {
-    /// 16-bit signed integer PCM. Each sample is scaled by `i16::MAX` (32767).
+    /// 16-bit signed integer PCM. Full scale is 32 768 (2^15).
     I16,
-    /// 24-bit signed integer PCM. Each sample is scaled by `8_388_607` (2^23 − 1).
+    /// 24-bit signed integer PCM. Full scale is 8 388 608 (2^23).
     I24,
 }
 
@@ -107,19 +99,34 @@ impl Default for FlacConfig {
 /// FLAC encoder backed by `flacenc 0.5.1`.
 ///
 /// `compression_level` (0–8) is mapped to flacenc's `block_size` as follows:
-///   - level 0 → 256 (fastest; largest blocks relative to overhead)
+///   - level 0 → 256 (fastest; smallest blocks)
 ///   - level 5 → 4096 (default; matches `flacenc::config::Encoder` default)
 ///   - level 8 → 8192 (best compression; largest blocks for better LPC fit)
 ///
-/// Mapping: `block_size = 256 * 2^(level / 2)`, clamped to `[32, 32767]`.
+/// The levels in between use 512, 512, 1024, 2048, 4096 (level 6) and 8192 (level 7).
 /// flacenc 0.5.1 does not expose a single "level" knob equivalent to the
 /// reference FLAC encoder; block_size is the primary compression trade-off.
 ///
 /// `bits_per_sample` selects the PCM resolution written to the FLAC stream. The
 /// `flacenc 0.5.1` backend supports up to 24-bit PCM (its verifier rejects depths
-/// above 25 bits), so the supported depths are 16, 20, and 24; the `f32` input is
-/// scaled to the chosen depth's full-scale integer range. The default is 24-bit
+/// above 25 bits), so the supported depths are 16, 20, and 24. The default is 24-bit
 /// (preserving the M2/M3 behaviour).
+///
+/// # Samples
+///
+/// This holds for every function and encoder of this crate that writes FLAC:
+///
+/// - A sample `s` is stored as `s * 2^(bits - 1)`, rounded. One that was read from a file of that
+///   depth returns bit for bit.
+/// - `-1.0` is the lowest value. `+1.0` lies one step above the highest value and is limited to it,
+///   as is everything beyond full scale.
+/// - NaN and infinity have no value in FLAC: they are an [`OxiAudioError::Encode`] that names the
+///   index of the sample, and nothing is written to the destination. So are samples that do not make
+///   whole frames of all channels. (A function that takes a path may have created or emptied the file
+///   by then.)
+///
+/// A file is never larger than its plain samples and their headers: a block that prediction would
+/// make larger is stored plainly. The MD5 in STREAMINFO is that of the stored samples.
 pub struct FlacEncoder {
     pub compression_level: u8,
     /// PCM bit depth written to the FLAC stream (16, 20, or 24). Other values are
@@ -177,54 +184,13 @@ impl AudioEncoder for FlacEncoder {
         buf: &AudioBuffer<f32>,
         mut dst: impl std::io::Write + std::io::Seek,
     ) -> Result<(), OxiAudioError> {
-        let channels = buf.channels.channel_count();
-
-        // Map compression_level (0–8) to block_size.
-        // level 5 → 4096 matches flacenc's default (4096 = 256 * 2^(5/2) ≈ 256 * 5.66, rounded).
-        // We use a small lookup so the anchor at level 5 = 4096 is exact.
-        let block_size = block_size_for_level(self.compression_level);
-
-        let bits = clamp_flac_bits(self.bits_per_sample);
-        let scale = flac_full_scale(bits);
-
-        // Convert f32 samples in [-1.0, 1.0] to signed i32 interleaved PCM at the
-        // configured bit depth.
-        let pcm: Vec<i32> = buf
-            .samples
-            .iter()
-            .map(|&s| (s.clamp(-1.0, 1.0) * scale) as i32)
-            .collect();
-
-        let source =
-            MemSource::from_samples(&pcm, channels, bits as usize, buf.sample_rate as usize);
-
-        let mut cfg = flacenc::config::Encoder::default();
-        cfg.block_size = block_size;
-        let cfg = cfg
-            .into_verified()
-            .map_err(|(_, e)| OxiAudioError::Encode(e.to_string()))?;
-
-        let mut stream = flacenc::encode_with_fixed_block_size(&cfg, source, block_size)
-            .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-
-        // After encoding, flacenc's update_frame_info sets min_block_size to the last
-        // (potentially partial) frame's block_size. This makes min_block_size != max_block_size,
-        // which causes symphonia's strict frame header check to fail (it requires BySample
-        // sequencing when is_fixed=false, but flacenc emits ByFrame fixed-blocksize frames).
-        // Override both to block_size so the StreamInfo signals fixed-blocksize mode correctly.
-        stream
-            .stream_info_mut()
-            .set_block_sizes(block_size, block_size)
-            .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-
-        let mut sink = ByteSink::with_capacity(stream.count_bits());
-        stream
-            .write(&mut sink)
-            .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-
-        dst.write_all(sink.as_slice()).map_err(OxiAudioError::Io)?;
-
-        Ok(())
+        write_flac(
+            buf,
+            self.compression_level,
+            self.bits_per_sample,
+            &[],
+            &mut dst,
+        )
     }
 }
 
@@ -307,8 +273,10 @@ pub fn encode_flac_with_progress<W: std::io::Write + std::io::Seek>(
 /// Encode `buf` to FLAC with a custom [`FlacConfig`] and write to `writer`.
 ///
 /// The `f32` samples in `buf` are converted to integer PCM at the configured bit depth:
-/// - `I16`: scaled by `i16::MAX` (32 767)
-/// - `I24`: scaled by `8_388_607` (2^23 − 1)
+/// - `I16`: multiplied by 32 768 (2^15)
+/// - `I24`: multiplied by 8 388 608 (2^23)
+///
+/// and rounded, so that samples from a file of that depth return bit for bit; see [`FlacEncoder`].
 ///
 /// # Examples
 ///
@@ -346,26 +314,16 @@ pub fn encode_flac_to_vec(buf: &AudioBuffer<f32>) -> Result<Vec<u8>, OxiAudioErr
 
 // ─── Parallel FLAC encoding ───────────────────────────────────────────────────
 
-/// Encode an `AudioBuffer<f32>` to FLAC using rayon to parallelise the hot
-/// f32 → i32 PCM sample-conversion step, then encode sequentially with flacenc.
+/// Encode an `AudioBuffer<f32>` to FLAC with an explicit bit depth, using several threads.
 ///
-/// ## Why parallel only for conversion?
-///
-/// `flacenc 0.5.x` exposes a one-shot API (`encode_with_fixed_block_size`) that
-/// requires the full interleaved i32 PCM buffer up front.  FLAC frame encoding
-/// itself is inherently sequential (each frame depends on the stream state), so
-/// we cannot concatenate independent FLAC streams.  However, the f32 → integer
-/// scaling loop is embarrassingly parallel and can dominate for large buffers at
-/// high sample counts.
-///
-/// Rayon's `par_iter` splits the work across available CPU cores.  The resulting
-/// i32 samples are passed to the same single-threaded flacenc path as the regular
-/// [`FlacEncoder`].
+/// The blocks of a FLAC file do not depend on each other; they are converted and encoded on
+/// rayon's current thread pool. [`FlacEncoder`] does the same by now, and both write the same file:
+/// this function is the short form for a level and a bit depth.
 ///
 /// # Arguments
 ///
 /// * `buf`               – Source audio in f32.
-/// * `writer`            – Destination (must implement `Write + Seek` for FLAC STREAMINFO backfill).
+/// * `writer`            – Destination (`Seek` is not used; the file is written from start to end).
 /// * `compression_level` – FLAC compression level 0 (fastest) to 8 (best).
 /// * `bits_per_sample`   – PCM bit depth: 16, 20, or 24 (values are clamped).
 ///
@@ -375,68 +333,11 @@ pub fn encode_flac_to_vec(buf: &AudioBuffer<f32>) -> Result<Vec<u8>, OxiAudioErr
 #[must_use = "discarding the Result ignores encode errors"]
 pub fn encode_flac_parallel<W: std::io::Write + std::io::Seek>(
     buf: &AudioBuffer<f32>,
-    writer: W,
+    mut writer: W,
     compression_level: u8,
     bits_per_sample: u8,
 ) -> Result<(), OxiAudioError> {
-    use rayon::prelude::*;
-
-    let clamped_bits = clamp_flac_bits(bits_per_sample);
-    let scale = flac_full_scale(clamped_bits);
-    let n_channels = buf.channels.channel_count().max(1);
-
-    // ── Step 1: parallel f32 → i32 conversion ────────────────────────────────
-    // Each sample is independently scaled + clamped, so this step is
-    // embarrassingly parallel across the entire interleaved sample vector.
-    let pcm_i32: Vec<i32> = buf
-        .samples
-        .par_iter()
-        .map(|&s| {
-            let scaled = s * scale;
-            let max = scale - 1.0;
-            let clamped = if scaled < -scale {
-                -scale
-            } else if scaled > max {
-                max
-            } else {
-                scaled
-            };
-            clamped as i32
-        })
-        .collect();
-
-    // ── Step 2: sequential FLAC encoding via flacenc ─────────────────────────
-    let block_size = block_size_for_level(compression_level);
-
-    let source = MemSource::from_samples(
-        &pcm_i32,
-        n_channels,
-        clamped_bits as usize,
-        buf.sample_rate as usize,
-    );
-
-    let mut cfg = flacenc::config::Encoder::default();
-    cfg.block_size = block_size;
-    let cfg = cfg
-        .into_verified()
-        .map_err(|(_, e)| OxiAudioError::Encode(e.to_string()))?;
-
-    let mut stream = flacenc::encode_with_fixed_block_size(&cfg, source, block_size)
-        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-
-    // Fix min_block_size == max_block_size so symphonia accepts the stream.
-    stream
-        .stream_info_mut()
-        .set_block_sizes(block_size, block_size)
-        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-
-    let mut sink = ByteSink::with_capacity(stream.count_bits());
-    stream
-        .write(&mut sink)
-        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-
-    let mut writer = writer;
-    writer.write_all(sink.as_slice()).map_err(OxiAudioError::Io)
+    write_flac(buf, compression_level, bits_per_sample, &[], &mut writer)
 }
 
 // ─── Two-pass loudness normalization ─────────────────────────────────────────

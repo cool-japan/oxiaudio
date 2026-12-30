@@ -1,7 +1,7 @@
 # Security Policy
 
 OxiAudio is a pure-Rust audio codec and DSP layer maintained by
-**COOLJAPAN OU (Team Kitasan)**. Because it parses untrusted, attacker-controlled
+**COOLJAPAN OU (Team KitaSan)**. Because it parses untrusted, attacker-controlled
 audio files, we take memory-safety and robustness seriously.
 
 ## Supported Versions

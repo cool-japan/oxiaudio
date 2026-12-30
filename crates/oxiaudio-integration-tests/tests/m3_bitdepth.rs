@@ -74,9 +74,7 @@ fn encode_and_decode_wav(buf: &AudioBuffer<f32>, bit_depth: WavBitDepth) -> Audi
 
 /// 16-bit integer PCM round-trip.
 ///
-/// Encode with `WavBitDepth::I16` (scale by `i16::MAX = 32767`).
-/// Symphonia normalises by `32768`, so worst-case total error per sample is
-/// just under `2 / 32767`.  We allow `2.0 / 32767.0` tolerance here.
+/// The encoder multiplies by 32768 and rounds, Symphonia divides by 32768: at most half a step remains.
 #[test]
 fn test_wav_i16_roundtrip() {
     let original = sine_buffer_mono();
@@ -89,8 +87,7 @@ fn test_wav_i16_roundtrip() {
     assert!(!decoded.samples.is_empty(), "decoded buffer is empty");
 
     let min_len = original.samples.len().min(decoded.samples.len());
-    // Allow slightly more than 1/32767 to account for encode (÷32767) + decode (÷32768) rounding.
-    let tolerance = 2.0_f32 / 32767.0_f32;
+    let tolerance = 0.5_f32 / 32768.0_f32;
     for (idx, (&orig, &dec)) in original.samples[..min_len]
         .iter()
         .zip(decoded.samples[..min_len].iter())
@@ -106,11 +103,7 @@ fn test_wav_i16_roundtrip() {
 
 /// 24-bit integer PCM round-trip.
 ///
-/// Encode with `WavBitDepth::I24` (scale by `8_388_607 = 2^23 − 1`).
-/// Symphonia normalises 24-bit integers by `2^23 = 8_388_608`, so there is
-/// a small asymmetry between encode and decode scales that adds up to roughly
-/// `1 / 8_388_607` in the worst case on top of quantization error.
-/// We allow `2.0 / 8_388_607.0` to account for both sources of error.
+/// The encoder multiplies by 2^23 and rounds, Symphonia divides by 2^23: at most half a step remains.
 #[test]
 fn test_wav_i24_roundtrip() {
     let original = sine_buffer_mono();
@@ -123,8 +116,7 @@ fn test_wav_i24_roundtrip() {
     assert!(!decoded.samples.is_empty(), "decoded buffer is empty");
 
     let min_len = original.samples.len().min(decoded.samples.len());
-    // Allow 2 LSBs of tolerance: one for truncation, one for encode/decode scale mismatch.
-    let tolerance = 2.0_f32 / 8_388_607.0_f32;
+    let tolerance = 0.5_f32 / 8_388_608.0_f32;
     for (idx, (&orig, &dec)) in original.samples[..min_len]
         .iter()
         .zip(decoded.samples[..min_len].iter())

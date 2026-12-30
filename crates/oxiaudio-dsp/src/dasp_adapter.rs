@@ -130,7 +130,7 @@ impl StereoSignal {
             buf.channels
         );
         debug_assert!(
-            buf.samples.len() % 2 == 0,
+            buf.samples.len().is_multiple_of(2),
             "Stereo AudioBuffer sample count must be even, got {}",
             buf.samples.len()
         );

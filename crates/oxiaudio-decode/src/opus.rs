@@ -254,7 +254,7 @@ pub fn decode_opus_reader<R: Read>(reader: R) -> Result<AudioBuffer<f32>, OxiAud
     }
 
     // Sanity-check channel alignment.
-    if channels > 0 && all_samples.len() % channels != 0 {
+    if channels > 0 && !all_samples.len().is_multiple_of(channels) {
         log::warn!(
             "Opus: sample count {} not divisible by channels {}; truncating",
             all_samples.len(),

@@ -64,8 +64,8 @@ pub fn time_stretch(
     }
 }
 
-/// Phase-vocoder pitch shift: time-stretch by `1/ratio` then resample back to
-/// the original length, which shifts pitch by `semitones` semitones.
+/// Phase-vocoder pitch shift: time-stretch by the ratio of the frequencies, then resample
+/// back to the original length, which shifts pitch by `semitones` semitones.
 ///
 /// Positive `semitones` = pitch up, negative = pitch down.
 ///
@@ -89,13 +89,12 @@ pub fn pitch_shift_pv(
     }
 
     let ratio = 2.0_f64.powf(f64::from(semitones) / 12.0);
-    // Time-stretch by the reciprocal: output is 1/ratio × original length.
-    let stretched = time_stretch(buf, 1.0 / ratio, n_fft, hop_a)?;
+    // `ratio` times the original length, at the original pitch.
+    let stretched = time_stretch(buf, ratio, n_fft, hop_a)?;
 
-    // Resample the stretched signal back to original sample-rate (scaled).
-    // Resampling at a rate ratio equal to `ratio` will compress the signal
-    // back to approximately the original length while shifting pitch up/down.
-    let target_rate = (buf.sample_rate as f64 * ratio).round() as u32;
+    // `1 / ratio` times as many samples: about the original length again. Played at the original
+    // rate, everything runs `ratio` times as fast, which multiplies the pitch by `ratio`.
+    let target_rate = (f64::from(buf.sample_rate) / ratio).round() as u32;
     let target_rate = target_rate.max(1);
 
     let mut resampled = resample(&stretched, target_rate)?;
@@ -319,6 +318,24 @@ mod tests {
         let rms: f32 =
             (out.samples.iter().map(|&s| s * s).sum::<f32>() / out.samples.len() as f32).sqrt();
         assert!(rms > 0.01, "output was silent");
+    }
+
+    #[test]
+    fn test_pitch_shift_pv_direction_and_length() {
+        let buf = sine_buf(440.0, 48_000, 1.0);
+        for (semitones, expected) in [(12.0, 880.0), (7.0, 659.26), (-5.0, 329.63), (-12.0, 220.0)]
+        {
+            let out = pitch_shift_pv(&buf, semitones, 2048, 512).unwrap();
+            assert!(out.samples.len().abs_diff(48_000) < 480);
+            // Rising zero crossings of the middle half second
+            let middle = &out.samples[12_000..36_000];
+            let rising = middle.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0);
+            let frequency = rising.count() as f64 * 2.0;
+            assert!(
+                (frequency - expected).abs() < 5.0,
+                "{semitones} semitones: {frequency} Hz instead of {expected} Hz"
+            );
+        }
     }
 
     #[test]

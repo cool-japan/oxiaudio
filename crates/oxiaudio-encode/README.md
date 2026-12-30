@@ -11,10 +11,10 @@ This crate carries no MP3 encoder. MP3 encoding is opt-in via the separate `oxia
 
 ```toml
 [dependencies]
-oxiaudio-encode = "0.2.1"
+oxiaudio-encode = "0.2.2"
 
 # MP3 encoding is NOT in this crate; depend on `oxiaudio-encode-mp3-lame` directly:
-# oxiaudio-encode-mp3-lame = { version = "0.2.1", features = ["mp3-encode-lame"] }
+# oxiaudio-encode-mp3-lame = { version = "0.2.2", features = ["mp3-encode-lame"] }
 ```
 
 ## Quick Start
@@ -127,10 +127,10 @@ All functions accept an `AudioBuffer<f32>` and return `Result<_, oxiaudio_core::
 | `write_aiff` / `write_aiff_file` | fn | Write 16-bit big-endian PCM AIFF |
 | `write_aiff_with_chunks` | fn | AIFF with optional NAME / AUTH / ANNO chunks |
 | `encode_aiff_with_metadata` | fn | AIFF with metadata |
-| `AiffBitDepth` | enum | 8 / 16 / 24-bit + 32-bit float selector |
+| `AiffBitDepth` | enum | 16 / 24-bit selector |
 | `AiffStreamEncoder` | struct | Chunk-by-chunk AIFF writer |
 | `write_aiffc` / `write_aiffc_file` | fn | Write AIFF-C |
-| `AiffcCodec` | enum | `NONE`, `ULAW`, `ALAW` compression selector |
+| `AiffcCodec` | enum | `None` (big-endian) or `Sowt` (little-endian), both uncompressed 16-bit |
 
 ### AU / SND (`au`)
 
@@ -216,4 +216,4 @@ All fallible functions return [`oxiaudio_core::OxiAudioError`]:
 
 ## License
 
-Apache-2.0 — COOLJAPAN OU (Team Kitasan)
+Apache-2.0 — COOLJAPAN OU (Team KitaSan)

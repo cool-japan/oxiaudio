@@ -1,5 +1,6 @@
 use crate::error::OxiAudioError;
 use crate::layout::ChannelLayout;
+use crate::sample::pcm_to_f32;
 
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,13 +18,16 @@ pub enum SampleFormat {
 impl SampleFormat {
     /// Normalize a raw integer sample value (i32) to f32 in [-1.0, 1.0].
     ///
+    /// An integer of `n` bits is divided by `2^(n - 1)`, see [`pcm_to_f32`]; for `U8`, 128 is subtracted before.
+    /// The lowest value is `-1.0`, the highest one lies one step below `1.0`.
+    ///
     /// For `F32` / `F64` the value is returned as-is (cast to f32).
     pub fn normalize_i32_to_f32(&self, raw: i32) -> f32 {
         match self {
-            SampleFormat::U8 => (raw as f32 - 128.0) / 128.0,
-            SampleFormat::I16 => raw as f32 / i16::MAX as f32,
-            SampleFormat::I24 => raw as f32 / 8_388_607.0,
-            SampleFormat::I32 => raw as f32 / i32::MAX as f32,
+            SampleFormat::U8 => pcm_to_f32(raw.saturating_sub(128), 8),
+            SampleFormat::I16 => pcm_to_f32(raw, 16),
+            SampleFormat::I24 => pcm_to_f32(raw, 24),
+            SampleFormat::I32 => pcm_to_f32(raw, 32),
             SampleFormat::F32 | SampleFormat::F64 => raw as f32,
         }
     }

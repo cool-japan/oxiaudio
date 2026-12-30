@@ -26,7 +26,7 @@ pub use layout::{ChannelId, ChannelLayout, ChannelMap};
 pub use metadata::AudioMetadata;
 pub use pipeline::{AudioNode, AudioPipeline, ParallelBranchNode};
 pub use ring::AudioRingBuffer;
-pub use sample::Sample;
+pub use sample::{f32_to_pcm, pcm_to_f32, Sample};
 pub use traits::{
     AudioDecoder, AudioEncoder, AudioFilter, AudioSink, AudioSource, StreamingDecoder,
 };
@@ -215,7 +215,7 @@ mod tests {
     #[test]
     fn test_i16_conversion_roundtrip() {
         let original = AudioBuffer {
-            samples: vec![0i16, 1000, -1000, i16::MAX, i16::MIN + 1],
+            samples: vec![0i16, 1000, -1000, i16::MAX, i16::MIN],
             sample_rate: 44_100,
             channels: ChannelLayout::Mono,
             format: SampleFormat::I16,
@@ -224,12 +224,7 @@ mod tests {
         assert_eq!(f32_buf.format, SampleFormat::F32);
         let back = AudioBuffer::<i16>::from(&f32_buf);
         assert_eq!(back.format, SampleFormat::I16);
-        for (a, b) in original.samples.iter().zip(back.samples.iter()) {
-            assert!(
-                ((*a as i32) - (*b as i32)).abs() <= 1,
-                "mismatch: {a} vs {b}"
-            );
-        }
+        assert_eq!(back.samples, original.samples);
     }
 
     #[test]
@@ -246,7 +241,7 @@ mod tests {
         assert_eq!(back.format, SampleFormat::I32);
         for (a, b) in original.samples.iter().zip(back.samples.iter()) {
             let diff = ((*a as i64) - (*b as i64)).abs();
-            assert!(diff <= 1024, "mismatch: {a} vs {b} (diff {diff})");
+            assert!(diff <= 64, "mismatch: {a} vs {b} (diff {diff})");
         }
     }
 
@@ -622,10 +617,7 @@ mod tests {
         let v: i16 = 16383;
         let f = v.to_f32();
         let back = i16::from_f32(f);
-        assert!(
-            (v as i32 - back as i32).abs() <= 1,
-            "i16 roundtrip: {v} vs {back}"
-        );
+        assert_eq!(back, v);
     }
 
     #[test]
@@ -635,7 +627,7 @@ mod tests {
         let f = v.to_f32();
         let back = i32::from_f32(f);
         assert!(
-            (v as i64 - back as i64).abs() <= 1024,
+            (v as i64 - back as i64).abs() <= 32,
             "i32 roundtrip: {v} vs {back}"
         );
     }
@@ -654,8 +646,8 @@ mod tests {
         use crate::sample::Sample;
         assert_eq!(u8::from_f32(0.0), 128u8);
         assert_eq!(u8::from_f32(1.0), 255u8);
-        // -1.0: clamp(-1,1)*127 + 128 = 1.0 → rounds to 1
-        assert_eq!(u8::from_f32(-1.0), 1u8);
+        // -1.0 is the lowest value: -128 + 128
+        assert_eq!(u8::from_f32(-1.0), 0u8);
         // midpoint 128 maps to 0.0
         let f = u8::EQUILIBRIUM.to_f32();
         assert!(f.abs() < 0.01, "128 should map near 0.0, got {f}");
@@ -1113,15 +1105,20 @@ mod tests {
         let fmt = SampleFormat::U8;
         assert!((fmt.normalize_i32_to_f32(128) - 0.0).abs() < 1e-5);
         assert!((fmt.normalize_i32_to_f32(0) - (-1.0)).abs() < 1e-5);
-        // I16: max → 1.0
-        assert!((SampleFormat::I16.normalize_i32_to_f32(i16::MAX as i32) - 1.0).abs() < 1e-5);
-        // I24: max → 1.0
-        assert!(
-            (SampleFormat::I24.normalize_i32_to_f32(8_388_607) - 1.0).abs() < 1e-5,
-            "I24 max should normalize to ~1.0"
+        // The lowest value is -1.0, the highest one lies one step below 1.0
+        assert_eq!(SampleFormat::I16.normalize_i32_to_f32(-32_768), -1.0);
+        assert_eq!(
+            SampleFormat::I16.normalize_i32_to_f32(32_767),
+            32_767.0 / 32_768.0
         );
-        // I32: max → 1.0
-        assert!((SampleFormat::I32.normalize_i32_to_f32(i32::MAX) - 1.0).abs() < 1e-3);
+        assert_eq!(SampleFormat::I24.normalize_i32_to_f32(-8_388_608), -1.0);
+        assert_eq!(
+            SampleFormat::I24.normalize_i32_to_f32(8_388_607),
+            8_388_607.0 / 8_388_608.0
+        );
+        assert_eq!(SampleFormat::I32.normalize_i32_to_f32(i32::MIN), -1.0);
+        // 31 bits do not fit into f32: rounded
+        assert_eq!(SampleFormat::I32.normalize_i32_to_f32(i32::MAX), 1.0);
     }
 
     #[test]

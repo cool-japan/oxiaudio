@@ -1,7 +1,7 @@
 //! Pure-Rust AIFF/AIFF-C decoder.
 //!
-//! Supports AIFF (not AIFF-C) with 8-bit unsigned, 16-bit signed big-endian,
-//! and 24-bit signed big-endian sample data.
+//! Supports AIFF (not AIFF-C) with signed big-endian sample data of 8, 16 and 24 bits.
+//! An integer of `n` bits is divided by `2^(n - 1)`, which is exact.
 //!
 //! Supports AIFF-C with µ-law (G.711 µ-law) and A-law (G.711 A-law) compressed
 //! sample data via [`decode_aiffc_compressed`] and [`decode_aiffc_compressed_file`].
@@ -12,7 +12,9 @@
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use oxiaudio_core::{AudioBuffer, AudioMetadata, ChannelLayout, OxiAudioError, SampleFormat};
+use oxiaudio_core::{
+    pcm_to_f32, AudioBuffer, AudioMetadata, ChannelLayout, OxiAudioError, Sample, SampleFormat,
+};
 
 /// AIFF COMM chunk: the only mandatory chunk describing the audio parameters.
 struct CommChunk {
@@ -74,7 +76,7 @@ fn read_text_chunk<R: Read>(reader: &mut R, size: u32) -> io::Result<String> {
     reader.read_exact(&mut buf)?;
 
     // Consume pad byte if the declared payload size is odd (best-effort: ignore EOF).
-    if size % 2 != 0 {
+    if !size.is_multiple_of(2) {
         let mut pad = [0u8; 1];
         let _ = reader.read(&mut pad);
     }
@@ -174,11 +176,11 @@ fn decode_pcm_samples<R: Read>(
 
     match comm.bit_depth {
         8 => {
-            // 8-bit unsigned PCM; bias at 128.
+            // AIFF stores all depths with a sign, unlike WAV.
             let mut buf = vec![0u8; total_samples];
             reader.read_exact(&mut buf)?;
             for byte in buf {
-                let s = (byte as f32 - 128.0) / 128.0;
+                let s = pcm_to_f32(i32::from(byte as i8), 8);
                 samples.push(s);
             }
         }
@@ -186,7 +188,7 @@ fn decode_pcm_samples<R: Read>(
             let mut tmp = [0u8; 2];
             for _ in 0..total_samples {
                 reader.read_exact(&mut tmp)?;
-                let s = i16::from_be_bytes(tmp) as f32 / i16::MAX as f32;
+                let s = i16::from_be_bytes(tmp).to_f32();
                 samples.push(s);
             }
         }
@@ -195,7 +197,7 @@ fn decode_pcm_samples<R: Read>(
             for _ in 0..total_samples {
                 reader.read_exact(&mut tmp)?;
                 let raw = i24_be_to_i32(&tmp);
-                let s = raw as f32 / 8_388_607.0_f32;
+                let s = pcm_to_f32(raw, 24);
                 samples.push(s);
             }
         }
@@ -357,8 +359,7 @@ fn decode_aiff_inner<R: Read + Seek>(
 
 /// Decode an AIFF file from a reader to `AudioBuffer<f32>`.
 ///
-/// Supports 8-bit unsigned, 16-bit signed big-endian, and 24-bit signed big-endian
-/// sample data. Requires both `COMM` and `SSND` chunks in the container.
+/// Supports signed big-endian sample data of 8, 16 and 24 bits. Requires both `COMM` and `SSND` chunks in the container.
 ///
 /// # Errors
 ///
@@ -422,11 +423,10 @@ pub fn ulaw_to_linear(byte: u8) -> i16 {
     let byte = !byte;
     let sign = (byte & 0x80) != 0;
     let exponent = (byte >> 4) & 0x07;
-    let mantissa = byte & 0x0F;
-    // The max value here is ((15+16) << (7+3)) - 144 = (31 << 10) - 144 = 31_744 - 144 = 31_600
-    // which fits in i16 (max 32_767), so the truncation is safe.
-    #[allow(clippy::cast_possible_truncation)]
-    let magnitude = (((mantissa as i32 + 16) << (exponent + 3)) - 144) as i16;
+    let mantissa = i16::from(byte & 0x0F);
+    // The bias of 33 (on the scale of 14 bits, times 4) makes the lowest code 0.
+    // The highest value is (((15 << 3) + 132) << 7) - 132 = 32_124.
+    let magnitude = (((mantissa << 3) + 132) << exponent) - 132;
     if sign {
         -magnitude
     } else {
@@ -442,16 +442,14 @@ pub fn alaw_to_linear(byte: u8) -> i16 {
     let byte = byte ^ 0x55;
     let sign = (byte & 0x80) != 0;
     let segment = (byte >> 4) & 0x07;
-    let mantissa = (byte & 0x0F) as i32;
-    // Compute magnitude in i32 to avoid overflow during shift.
-    let magnitude_i32: i32 = if segment == 0 {
-        (mantissa << 1) + 1
+    let mantissa = i16::from(byte & 0x0F);
+    // The middle of the interval that the code stands for.
+    // The highest value is (15 * 16 + 264) << 6 = 32_256.
+    let magnitude = if segment == 0 {
+        (mantissa << 4) + 8
     } else {
-        ((mantissa + 16) << segment) + (1 << segment) - 1
+        ((mantissa << 4) + 264) << (segment - 1)
     };
-    // Scale by 8 (<<3). Max: segment=7 → ((15+16)<<7)+(128-1) = 3968+127 = 4095; *8 = 32_760 < 32_767.
-    #[allow(clippy::cast_possible_truncation)]
-    let magnitude = (magnitude_i32 << 3) as i16;
     if sign {
         magnitude
     } else {
@@ -661,9 +659,9 @@ pub fn decode_aiffc_compressed<R: Read + Seek>(
             Err(e) => return Err(OxiAudioError::Io(e)),
         }
         let s = if use_ulaw {
-            ulaw_to_linear(byte_buf[0]) as f32 / 32768.0
+            ulaw_to_linear(byte_buf[0]).to_f32()
         } else {
-            alaw_to_linear(byte_buf[0]) as f32 / 32768.0
+            alaw_to_linear(byte_buf[0]).to_f32()
         };
         samples.push(s);
     }
@@ -787,8 +785,8 @@ mod aiffc_tests {
     #[test]
     fn test_ulaw_to_linear_sign() {
         // µ-law sign analysis (all bits are inverted first):
-        // Byte 0x80 → inverted = 0x7F, bit7=0 → sign=false → result positive (large +31600)
-        // Byte 0x00 → inverted = 0xFF, bit7=1 → sign=true  → result negative (-31600)
+        // Byte 0x80 → inverted = 0x7F, bit7=0 → sign=false → result positive (+32124)
+        // Byte 0x00 → inverted = 0xFF, bit7=1 → sign=true  → result negative (-32124)
         let pos = ulaw_to_linear(0x80);
         let neg = ulaw_to_linear(0x00);
         assert!(

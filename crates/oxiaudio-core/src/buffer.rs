@@ -1,6 +1,7 @@
 use crate::error::OxiAudioError;
 use crate::format::SampleFormat;
 use crate::layout::ChannelLayout;
+use crate::sample::{f32_to_pcm, Sample};
 
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct AudioBuffer<T> {
@@ -599,11 +600,7 @@ impl<T: Clone + Default> AudioBuffer<T> {
 impl From<&AudioBuffer<i16>> for AudioBuffer<f32> {
     fn from(buf: &AudioBuffer<i16>) -> Self {
         AudioBuffer {
-            samples: buf
-                .samples
-                .iter()
-                .map(|&s| s as f32 / i16::MAX as f32)
-                .collect(),
+            samples: buf.samples.iter().map(|&s| s.to_f32()).collect(),
             sample_rate: buf.sample_rate,
             channels: buf.channels,
             format: SampleFormat::F32,
@@ -613,20 +610,7 @@ impl From<&AudioBuffer<i16>> for AudioBuffer<f32> {
 
 impl From<&AudioBuffer<f32>> for AudioBuffer<i16> {
     fn from(buf: &AudioBuffer<f32>) -> Self {
-        let scale = i16::MAX as f32;
-        let n = buf.samples.len();
-        let mut samples = Vec::with_capacity(n);
-        // chunks_exact(8) hints the auto-vectorizer for SIMD throughput.
-        let chunks = buf.samples.chunks_exact(8);
-        let remainder = chunks.remainder();
-        for chunk in chunks {
-            for &s in chunk {
-                samples.push((s.clamp(-1.0, 1.0) * scale) as i16);
-            }
-        }
-        for &s in remainder {
-            samples.push((s.clamp(-1.0, 1.0) * scale) as i16);
-        }
+        let samples = buf.samples.iter().map(|&s| i16::from_f32(s)).collect();
         AudioBuffer {
             samples,
             sample_rate: buf.sample_rate,
@@ -639,11 +623,7 @@ impl From<&AudioBuffer<f32>> for AudioBuffer<i16> {
 impl From<&AudioBuffer<i32>> for AudioBuffer<f32> {
     fn from(buf: &AudioBuffer<i32>) -> Self {
         AudioBuffer {
-            samples: buf
-                .samples
-                .iter()
-                .map(|&s| s as f32 / i32::MAX as f32)
-                .collect(),
+            samples: buf.samples.iter().map(|&s| s.to_f32()).collect(),
             sample_rate: buf.sample_rate,
             channels: buf.channels,
             format: SampleFormat::F32,
@@ -653,20 +633,7 @@ impl From<&AudioBuffer<i32>> for AudioBuffer<f32> {
 
 impl From<&AudioBuffer<f32>> for AudioBuffer<i32> {
     fn from(buf: &AudioBuffer<f32>) -> Self {
-        let scale = i32::MAX as f32;
-        let n = buf.samples.len();
-        let mut samples = Vec::with_capacity(n);
-        // chunks_exact(8) hints the auto-vectorizer for SIMD throughput.
-        let chunks = buf.samples.chunks_exact(8);
-        let remainder = chunks.remainder();
-        for chunk in chunks {
-            for &s in chunk {
-                samples.push((s.clamp(-1.0, 1.0) * scale) as i32);
-            }
-        }
-        for &s in remainder {
-            samples.push((s.clamp(-1.0, 1.0) * scale) as i32);
-        }
+        let samples = buf.samples.iter().map(|&s| i32::from_f32(s)).collect();
         AudioBuffer {
             samples,
             sample_rate: buf.sample_rate,
@@ -682,35 +649,10 @@ impl AudioBuffer<f32> {
     /// This is distinct from the [`From`] impl which uses the full 32-bit range.
     /// Use this when writing 24-bit PCM (e.g., WAV I24 or AIFF 24-bit).
     ///
-    /// Values are clamped to [-1.0, 1.0] before scaling.
+    /// Values are multiplied by 2^23, rounded, and limited to the range, see [`f32_to_pcm`]: samples from a file of
+    /// 24 bits return bit for bit.
     pub fn to_i32_24bit(&self) -> AudioBuffer<i32> {
-        const SCALE: f32 = 8_388_607.0; // 2^23 − 1
-        const NEG_SCALE: f32 = 8_388_608.0; // −2^23 magnitude
-        const NEG_MAX: f32 = -8_388_608.0; // −2^23
-
-        let n = self.samples.len();
-        let mut samples = Vec::with_capacity(n);
-        // chunks_exact(8) hints the auto-vectorizer for SIMD throughput.
-        let chunks = self.samples.chunks_exact(8);
-        let remainder = chunks.remainder();
-        for chunk in chunks {
-            for &s in chunk {
-                let clamped = s.clamp(-1.0, 1.0);
-                samples.push(if clamped < 0.0 {
-                    (clamped * NEG_SCALE).round().max(NEG_MAX) as i32
-                } else {
-                    (clamped * SCALE).round() as i32
-                });
-            }
-        }
-        for &s in remainder {
-            let clamped = s.clamp(-1.0, 1.0);
-            samples.push(if clamped < 0.0 {
-                (clamped * NEG_SCALE).round().max(NEG_MAX) as i32
-            } else {
-                (clamped * SCALE).round() as i32
-            });
-        }
+        let samples = self.samples.iter().map(|&s| f32_to_pcm(s, 24)).collect();
         AudioBuffer {
             samples,
             sample_rate: self.sample_rate,
@@ -752,11 +694,7 @@ impl From<&AudioBuffer<u8>> for AudioBuffer<f32> {
     /// `(sample as f32 - 128.0) / 128.0`, producing [-1.0, ~1.0].
     fn from(buf: &AudioBuffer<u8>) -> Self {
         AudioBuffer {
-            samples: buf
-                .samples
-                .iter()
-                .map(|&s| (s as f32 - 128.0) / 128.0)
-                .collect(),
+            samples: buf.samples.iter().map(|&s| s.to_f32()).collect(),
             sample_rate: buf.sample_rate,
             channels: buf.channels,
             format: SampleFormat::F32,
@@ -767,15 +705,11 @@ impl From<&AudioBuffer<u8>> for AudioBuffer<f32> {
 impl From<&AudioBuffer<f32>> for AudioBuffer<u8> {
     /// Convert f32 [-1.0, 1.0] to 8-bit unsigned PCM.
     ///
-    /// Mapping: `((sample * 128.0) + 128.0).clamp(0.0, 255.0) as u8`.
+    /// Mapping: `sample * 128.0`, rounded and limited to `[-128, 127]`, plus 128. NaN is silence (128).
     /// The output format tag is `SampleFormat::U8`.
     fn from(buf: &AudioBuffer<f32>) -> Self {
         AudioBuffer {
-            samples: buf
-                .samples
-                .iter()
-                .map(|&s| ((s * 128.0) + 128.0).clamp(0.0, 255.0) as u8)
-                .collect(),
+            samples: buf.samples.iter().map(|&s| u8::from_f32(s)).collect(),
             sample_rate: buf.sample_rate,
             channels: buf.channels,
             format: SampleFormat::U8,
@@ -1033,6 +967,7 @@ pub fn upmix_mono_to_stereo(buf: &AudioBuffer<f32>) -> Result<AudioBuffer<f32>, 
 
 #[cfg(test)]
 mod prop_tests {
+    use crate::sample::{f32_to_pcm, Sample};
     use proptest::prelude::*;
 
     proptest! {
@@ -1040,23 +975,24 @@ mod prop_tests {
         fn prop_f32_to_i16_roundtrip_in_range(
             s in -1.0f32..=1.0f32
         ) {
-            // f32 → i16 → f32 should be within 1 LSB (1/32767 ≈ 3e-5)
-            let i = (s * 32767.0f32).round() as i16;
-            let back = i as f32 / 32767.0f32;
-            prop_assert!((back - s).abs() <= 2.0f32 / 32767.0f32,
+            // f32 → i16 → f32 is within half a step, and within one step at +1.0
+            let i = i16::from_f32(s);
+            let back = i.to_f32();
+            let limit = if i == i16::MAX { 1.0 } else { 0.5 };
+            prop_assert!((back - s).abs() <= limit / 32768.0f32,
                 "roundtrip error too large: {s} → {i} → {back}");
         }
 
         #[test]
         fn prop_u8_to_f32_range(byte in 0u8..=255u8) {
-            let f = (byte as f32 - 128.0) / 128.0;
-            prop_assert!((-1.0f32..=1.0f32).contains(&f), "f32 out of range: {f}");
+            let f = byte.to_f32();
+            prop_assert!((-1.0f32..1.0f32).contains(&f), "f32 out of range: {f}");
         }
 
         #[test]
         fn prop_f32_to_i32_24bit_range(s in -1.0f32..=1.0f32) {
-            // AudioBuffer<f32>::to_i32_24bit() scaling
-            let i = (s.clamp(-1.0, 1.0) * 8_388_607.0).round() as i32;
+            // The conversion of AudioBuffer<f32>::to_i32_24bit()
+            let i = f32_to_pcm(s, 24);
             prop_assert!((-8_388_608..=8_388_607i32).contains(&i),
                 "i32 24-bit out of range: {s} → {i}");
         }

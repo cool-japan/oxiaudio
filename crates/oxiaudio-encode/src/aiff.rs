@@ -5,10 +5,16 @@
 //! - [`AiffStreamEncoder`] — chunk-by-chunk streaming encoder with `finalize`.
 //! - [`AiffBitDepth`] — 16 or 24 bit depth selection.
 //! - [`encode_aiff_with_metadata`] — batch encoder that adds NAME/AUTH/ANNO chunks.
+//!
+//! Samples are multiplied by `2^(bits - 1)`, rounded, and limited to the range
+//! ([`oxiaudio_core::f32_to_pcm`]): samples from a file of that depth return bit for bit.
+//! `+1.0` and everything beyond is the highest value, NaN is 0.
 
 use std::io::{Seek, SeekFrom, Write};
 
-use oxiaudio_core::{AudioBuffer, AudioMetadata, AudioSink, ChannelLayout, OxiAudioError};
+use oxiaudio_core::{
+    f32_to_pcm, AudioBuffer, AudioMetadata, AudioSink, ChannelLayout, OxiAudioError, Sample,
+};
 
 /// PCM bit depth for AIFF encoding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,7 +65,7 @@ fn write_text_chunk<W: Write>(
     writer.write_all(chunk_id)?;
     writer.write_all(&size.to_be_bytes())?;
     writer.write_all(text_bytes)?;
-    if text_bytes.len() % 2 != 0 {
+    if !text_bytes.len().is_multiple_of(2) {
         writer.write_all(&[0u8])?; // alignment pad
     }
     Ok(())
@@ -102,7 +108,7 @@ pub fn write_aiff_with_chunks<W: Write + Seek>(
         .samples
         .iter()
         .flat_map(|&s| {
-            let v: i16 = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+            let v: i16 = i16::from_f32(s);
             v.to_be_bytes()
         })
         .collect();
@@ -268,8 +274,8 @@ impl<W: Write + Seek> AiffStreamEncoder<W> {
 
     /// Encode one chunk of audio samples and write them to the output stream.
     ///
-    /// Samples in `buf` are clamped to `[-1.0, 1.0]`, converted to the configured
-    /// integer PCM format, and written in big-endian byte order.
+    /// Samples in `buf` are rounded to the configured integer PCM format, limited to
+    /// its range, and written in big-endian byte order.
     pub fn encode_chunk(&mut self, buf: &AudioBuffer<f32>) -> Result<(), OxiAudioError> {
         let n_ch = self.channels.channel_count();
         let n_frames = buf.samples.len().checked_div(n_ch).unwrap_or(0);
@@ -277,7 +283,7 @@ impl<W: Write + Seek> AiffStreamEncoder<W> {
         match self.bit_depth {
             AiffBitDepth::I16 => {
                 for &s in &buf.samples {
-                    let v = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+                    let v = i16::from_f32(s);
                     self.writer
                         .write_all(&v.to_be_bytes())
                         .map_err(OxiAudioError::Io)?;
@@ -285,7 +291,7 @@ impl<W: Write + Seek> AiffStreamEncoder<W> {
             }
             AiffBitDepth::I24 => {
                 for &s in &buf.samples {
-                    let v = (s.clamp(-1.0, 1.0) * 8_388_607.0_f32) as i32;
+                    let v = f32_to_pcm(s, 24);
                     // Take the upper 3 bytes of the big-endian i32 representation
                     let b = v.to_be_bytes();
                     self.writer.write_all(&b[1..4]).map_err(OxiAudioError::Io)?;
@@ -388,7 +394,7 @@ pub fn encode_aiff_with_metadata<W: Write + Seek>(
         buf.extend_from_slice(tag);
         buf.extend_from_slice(&size.to_be_bytes());
         buf.extend_from_slice(tb);
-        if tb.len() % 2 != 0 {
+        if !tb.len().is_multiple_of(2) {
             buf.push(0u8);
         }
     };
@@ -452,7 +458,7 @@ pub fn encode_aiff_with_metadata<W: Write + Seek>(
     match bit_depth {
         AiffBitDepth::I16 => {
             for &s in &buf.samples {
-                let v = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+                let v = i16::from_f32(s);
                 writer
                     .write_all(&v.to_be_bytes())
                     .map_err(OxiAudioError::Io)?;
@@ -460,7 +466,7 @@ pub fn encode_aiff_with_metadata<W: Write + Seek>(
         }
         AiffBitDepth::I24 => {
             for &s in &buf.samples {
-                let v = (s.clamp(-1.0, 1.0) * 8_388_607.0_f32) as i32;
+                let v = f32_to_pcm(s, 24);
                 let b = v.to_be_bytes();
                 writer.write_all(&b[1..4]).map_err(OxiAudioError::Io)?;
             }
@@ -528,7 +534,7 @@ pub fn write_aiffc<W: std::io::Write + std::io::Seek>(
             .samples
             .iter()
             .flat_map(|&s| {
-                let v: i16 = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+                let v: i16 = i16::from_f32(s);
                 v.to_be_bytes()
             })
             .collect(),
@@ -536,7 +542,7 @@ pub fn write_aiffc<W: std::io::Write + std::io::Seek>(
             .samples
             .iter()
             .flat_map(|&s| {
-                let v: i16 = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+                let v: i16 = i16::from_f32(s);
                 v.to_le_bytes()
             })
             .collect(),
@@ -790,8 +796,8 @@ mod tests {
     #[test]
     fn test_aiffc_sowt_little_endian_sample() {
         // Create buffer with a single sample = 0.5
-        // 0.5 * 32767 = 16383 = 0x3FFF
-        // BE bytes: [0x3F, 0xFF]  LE bytes: [0xFF, 0x3F]
+        // 0.5 * 32768 = 16384 = 0x4000
+        // BE bytes: [0x40, 0x00]  LE bytes: [0x00, 0x40]
         let buf = AudioBuffer {
             samples: vec![0.5f32],
             sample_rate: 44_100,
@@ -813,15 +819,15 @@ mod tests {
             bytes.len() >= pcm_start + 2,
             "Output too short to contain one I16 sample"
         );
-        // LE encoding of 0x3FFF: low byte first → 0xFF, then 0x3F
+        // LE encoding of 0x4000: low byte first → 0x00, then 0x40
         assert_eq!(
-            bytes[pcm_start], 0xFF,
-            "First LE byte should be 0xFF (low byte of 0x3FFF)"
+            bytes[pcm_start], 0x00,
+            "First LE byte should be 0x00 (low byte of 0x4000)"
         );
         assert_eq!(
             bytes[pcm_start + 1],
-            0x3F,
-            "Second LE byte should be 0x3F (high byte of 0x3FFF)"
+            0x40,
+            "Second LE byte should be 0x40 (high byte of 0x4000)"
         );
     }
 }

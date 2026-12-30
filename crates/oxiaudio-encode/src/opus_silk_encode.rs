@@ -66,6 +66,8 @@
 //! compensate. Both sides are now correct and pinned by
 //! `opus_range_dec::tests::roundtrip_bit_logp_is_not_inverted`.
 
+use oxiaudio_core::Sample;
+
 use crate::opus_range::RangeEncoder;
 
 // ── Frame geometry ──────────────────────────────────────────────────────────
@@ -612,7 +614,7 @@ fn unpack_predictors(pred_q8: &mut [u8; ORDER], cb1_index: usize) {
 fn nlsf_ec_row(cb1_index: usize, i: usize) -> usize {
     let sel_base = cb1_index * ORDER / 2;
     let entry = NLSF_CB2_SELECT_NB_MB[sel_base + i / 2];
-    if i % 2 == 0 {
+    if i.is_multiple_of(2) {
         (((entry >> 1) & 7) as usize) * NLSF_STAGE2_ROW
     } else {
         (((entry >> 5) & 7) as usize) * NLSF_STAGE2_ROW
@@ -1163,7 +1165,7 @@ fn downsample_to_nb(pcm48: &[f32]) -> [i16; FRAME_LEN] {
             }
         }
         let avg = if cnt > 0.0 { acc / cnt } else { 0.0 };
-        *slot = (avg.clamp(-1.0, 1.0) * 32_767.0).round() as i16;
+        *slot = i16::from_f32(avg);
     }
     x
 }

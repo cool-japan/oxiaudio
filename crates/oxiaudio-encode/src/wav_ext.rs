@@ -4,7 +4,7 @@
 
 use std::io::{Seek, SeekFrom, Write};
 
-use oxiaudio_core::{AudioBuffer, AudioMetadata, ChannelLayout, OxiAudioError};
+use oxiaudio_core::{f32_to_pcm, AudioBuffer, AudioMetadata, ChannelLayout, OxiAudioError, Sample};
 
 // ─── WAVE_FORMAT_EXTENSIBLE SubFormat GUIDs ───────────────────────────────────
 
@@ -139,7 +139,7 @@ fn build_info_bytes(metadata: &AudioMetadata) -> Option<Vec<u8>> {
         buf.extend_from_slice(&size.to_le_bytes());
         buf.extend_from_slice(bytes);
         buf.push(0u8);
-        if (bytes.len() + 1) % 2 != 0 {
+        if !(bytes.len() + 1).is_multiple_of(2) {
             buf.push(0u8);
         }
     };
@@ -306,13 +306,13 @@ fn write_rf64_samples<W: Write>(
         }
         crate::WavBitDepth::I16 => {
             for &s in samples {
-                let v = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+                let v = i16::from_f32(s);
                 w.write_all(&v.to_le_bytes()).map_err(OxiAudioError::Io)?;
             }
         }
         crate::WavBitDepth::I24 => {
             for &s in samples {
-                let v = (s.clamp(-1.0, 1.0) * 8_388_607.0_f32) as i32;
+                let v = f32_to_pcm(s, 24);
                 // Write only the low 3 bytes in LE order.
                 w.write_all(&v.to_le_bytes()[..3])
                     .map_err(OxiAudioError::Io)?;
@@ -320,7 +320,7 @@ fn write_rf64_samples<W: Write>(
         }
         crate::WavBitDepth::I32 => {
             for &s in samples {
-                let v = (s.clamp(-1.0, 1.0) * i32::MAX as f32) as i32;
+                let v = i32::from_f32(s);
                 w.write_all(&v.to_le_bytes()).map_err(OxiAudioError::Io)?;
             }
         }
@@ -340,6 +340,7 @@ fn write_rf64_samples<W: Write>(
 /// regardless of file size.
 ///
 /// `U8` bit depth is not supported and returns [`OxiAudioError::Encode`].
+/// Samples are converted as described at [`crate::WavBitDepth`].
 ///
 /// # Errors
 ///

@@ -65,22 +65,36 @@ fn vbr_preset_encodes_valid_mp3() {
 }
 
 #[test]
-fn abr_mode_encodes_valid_mp3() {
-    let buf = sine(ChannelLayout::Stereo, 44_100, 0.5);
-    let mut enc = LameMp3Encoder {
-        bitrate: 128,
-        mode: LameMode::Abr { target_kbps: 128 },
-        id3_tags: None,
+fn abr_mode_near_128_kbps() {
+    // Two seconds of a tone with noise: a pure tone needs fewer bits than any target
+    let mut state = 1_u32;
+    let samples = (0..2 * 2 * 44_100)
+        .map(|i| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            let noise = state as f32 / u32::MAX as f32 - 0.5;
+            noise * 0.2 + (i as f32 * 0.02).sin() * 0.3
+        })
+        .collect();
+    let buf = AudioBuffer {
+        samples,
+        sample_rate: 44_100,
+        channels: ChannelLayout::Stereo,
+        format: SampleFormat::F32,
     };
-    let data = encode(&mut enc, &buf);
-    assert!(data.len() > 100, "ABR produced too little data");
-    // Average bitrate should be roughly the target (within a generous tolerance).
-    let bits = data.len() as f64 * 8.0;
-    let kbps = bits / 0.5 / 1000.0;
-    assert!(
-        (64.0..=256.0).contains(&kbps),
-        "ABR 128k average bitrate {kbps:.0} kbps outside sane range"
-    );
+    let kbps_of = |target_kbps| {
+        let mut enc = LameMp3Encoder {
+            // Not used in this mode
+            bitrate: 128,
+            mode: LameMode::Abr { target_kbps },
+            id3_tags: None,
+        };
+        encode(&mut enc, &buf).len() as f64 * 8.0 / 2.0 / 1000.0
+    };
+    // Other targets have no effect yet, see "Known issues" of 0.2.2 in CHANGELOG.md
+    let kbps = kbps_of(128);
+    assert!((96.0..=160.0).contains(&kbps), "got {kbps:.0} kbps");
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Chunk-at-a-time streaming MP3 encoder backed by LAME.
 
 use mp3lame_encoder::{max_required_buffer_size, DualPcm, Encoder, FlushNoGap, MonoPcm};
-use oxiaudio_core::{AudioBuffer, ChannelLayout, OxiAudioError};
+use oxiaudio_core::{AudioBuffer, ChannelLayout, OxiAudioError, Sample};
 use std::io::Write;
 
 use super::encoder::build_lame_encoder;
@@ -138,7 +138,7 @@ impl<W: Write> LameMp3StreamEncoder<W> {
     ///
     /// `batch` must contain exactly `LAME_FRAME_SAMPLES * n_channels` samples.
     fn encode_batch(&mut self, batch: &[f32]) -> Result<(), OxiAudioError> {
-        let to_i16 = |s: f32| -> i16 { (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16 };
+        let to_i16 = i16::from_f32;
 
         let n_frames = if self.is_mono {
             batch.len()

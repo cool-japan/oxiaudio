@@ -11,10 +11,10 @@ The crate is **100% Pure Rust** with `#![forbid(unsafe_code)]`. Its only runtime
 
 ```toml
 [dependencies]
-oxiaudio-core = "0.2.1"
+oxiaudio-core = "0.2.2"
 
 # With serde derives on the public data types:
-oxiaudio-core = { version = "0.2.1", features = ["serde"] }
+oxiaudio-core = { version = "0.2.2", features = ["serde"] }
 ```
 
 ## Quick Start
@@ -84,7 +84,7 @@ The central type. Public fields: `samples: Vec<T>`, `sample_rate: u32`, `channel
 
 #### `From` conversions
 
-`AudioBuffer<f32>` converts to/from `AudioBuffer<u8>`, `AudioBuffer<i16>`, and `AudioBuffer<i32>` via `From<&_>` (integer formats are normalized against their full range; `u8` is biased at 128). `from_planar(channels_data, sample_rate, format)` is available for any `T: Clone + Default`.
+`AudioBuffer<f32>` converts to/from `AudioBuffer<u8>`, `AudioBuffer<i16>`, and `AudioBuffer<i32>` via `From<&_>` (an integer of `n` bits is divided by 2^(n-1), a float is multiplied by it, rounded and limited; `u8` is biased at 128). `from_planar(channels_data, sample_rate, format)` is available for any `T: Clone + Default`.
 
 ### Free buffer helpers (planar / channel conversion)
 
@@ -155,7 +155,9 @@ PCM sample abstraction (`Copy + Send + Sync + 'static`) implemented for `u8`, `i
 | `const EQUILIBRIUM` | Silence value (0.0 for float, 128 for `u8`) |
 | `const MAX_AMPLITUDE` | Maximum positive amplitude |
 | `to_f32(self)` | Convert to normalized `f32` in `[-1.0, 1.0]` |
-| `from_f32(value)` | Construct from normalized `f32` (clamped for integers) |
+| `from_f32(value)` | Construct from normalized `f32` (rounded and limited to the range for integers) |
+
+`pcm_to_f32(value, bits)` and `f32_to_pcm(value, bits)` are the conversion that all of OxiAudio uses; integers of up to 24 bits return exactly.
 
 > `AudioBuffer<T>` does **not** require `T: Sample`; the trait is an opt-in building block for generic conversion/DSP code.
 
@@ -266,4 +268,4 @@ The crate-wide error type (`thiserror`-derived), re-exported throughout the OxiA
 
 ## License
 
-Apache-2.0 — COOLJAPAN OU (Team Kitasan)
+Apache-2.0 — COOLJAPAN OU (Team KitaSan)

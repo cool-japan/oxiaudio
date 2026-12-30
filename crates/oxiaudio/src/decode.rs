@@ -183,16 +183,16 @@ pub use oxiaudio_decode::GaplessInfo;
 /// Parse LAME gapless playback info (encoder delay, padding, total samples) from raw MP3 bytes.
 pub use oxiaudio_decode::parse_gapless_info;
 
-/// Decode an AIFF-C compressed stream (ULAW, ALAW, or uncompressed NONE) from any `Read + Seek`.
+/// Decode an AIFF-C compressed stream (µ-law or A-law, not uncompressed ones) from any `Read + Seek`.
 pub use oxiaudio_decode::decode_aiffc_compressed;
 
 /// Decode an AIFF-C compressed file by path.
 pub use oxiaudio_decode::decode_aiffc_compressed_file;
 
-/// Convert a μ-law encoded byte to a linear f32 sample in the range `[-1.0, 1.0]`.
+/// Convert a µ-law encoded byte to a linear 16-bit sample (ITU-T G.711).
 pub use oxiaudio_decode::ulaw_to_linear;
 
-/// Convert an A-law encoded byte to a linear f32 sample in the range `[-1.0, 1.0]`.
+/// Convert an A-law encoded byte to a linear 16-bit sample (ITU-T G.711).
 pub use oxiaudio_decode::alaw_to_linear;
 
 // M19 — decode_reader, ReplayGain, gapless trim

@@ -152,7 +152,7 @@ fn make_au_bytes(encoding: u32, sample_rate: u32, channels: u32, pcm: &[u8]) -> 
 #[test]
 fn test_decode_au_i16() {
     let sample: i16 = 16383;
-    let expected_f32 = sample as f32 / i16::MAX as f32;
+    let expected_f32 = sample as f32 / 32_768.0;
 
     let pcm = sample.to_be_bytes();
     let data = make_au_bytes(3, 44_100, 1, &pcm);
@@ -162,11 +162,7 @@ fn test_decode_au_i16() {
     assert_eq!(buf.sample_rate, 44_100);
     assert_eq!(buf.channels, ChannelLayout::Mono);
     assert_eq!(buf.samples.len(), 1);
-    assert!(
-        (buf.samples[0] - expected_f32).abs() < 0.001,
-        "expected {expected_f32}, got {}",
-        buf.samples[0]
-    );
+    assert_eq!(buf.samples[0], expected_f32);
 }
 
 #[test]
@@ -182,8 +178,8 @@ fn test_decode_au_i16_stereo() {
 
     assert_eq!(buf.channels, ChannelLayout::Stereo);
     assert_eq!(buf.samples.len(), 4);
-    assert!((buf.samples[0] - 1000_f32 / i16::MAX as f32).abs() < 0.001);
-    assert!((buf.samples[1] - (-1000_f32 / i16::MAX as f32)).abs() < 0.001);
+    assert_eq!(buf.samples[0], 1000.0 / 32_768.0);
+    assert_eq!(buf.samples[1], -1000.0 / 32_768.0);
 }
 
 #[test]
@@ -206,18 +202,10 @@ fn test_decode_au_i24() {
     let buf = decode_au(&mut cursor).expect("decode_au i24");
 
     assert_eq!(buf.samples.len(), 2);
-    let expected_pos = pos as f32 / 8_388_607.0;
-    let expected_neg = neg as f32 / 8_388_607.0;
-    assert!(
-        (buf.samples[0] - expected_pos).abs() < 0.001,
-        "pos: expected {expected_pos}, got {}",
-        buf.samples[0]
-    );
-    assert!(
-        (buf.samples[1] - expected_neg).abs() < 0.001,
-        "neg: expected {expected_neg}, got {}",
-        buf.samples[1]
-    );
+    let expected_pos = pos as f32 / 8_388_608.0;
+    let expected_neg = neg as f32 / 8_388_608.0;
+    assert_eq!(buf.samples[0], expected_pos);
+    assert_eq!(buf.samples[1], expected_neg);
 }
 
 #[test]
@@ -381,7 +369,7 @@ fn make_aiff_bytes_16bit(num_frames: u32, sample_rate: u32, channels: u16) -> Ve
     out.extend_from_slice(&0u32.to_be_bytes()); // offset
     out.extend_from_slice(&0u32.to_be_bytes()); // blockAlign
                                                 // PCM data: all zeros (silence) — 16-bit signed BE
-    out.extend(std::iter::repeat(0u8).take(pcm_bytes_count));
+    out.extend(std::iter::repeat_n(0u8, pcm_bytes_count));
 
     out
 }
@@ -430,8 +418,8 @@ fn test_decode_aiff_with_nonzero_samples_16bit() {
     let mut cursor = std::io::Cursor::new(data);
     let buf = decode_aiff(&mut cursor).expect("decode_aiff nonzero 16-bit");
     assert_eq!(buf.samples.len(), 2);
-    assert!((buf.samples[0] - s0 as f32 / i16::MAX as f32).abs() < 0.001);
-    assert!((buf.samples[1] - s1 as f32 / i16::MAX as f32).abs() < 0.001);
+    assert_eq!(buf.samples[0], f32::from(s0) / 32_768.0);
+    assert_eq!(buf.samples[1], f32::from(s1) / 32_768.0);
 }
 
 #[test]
@@ -537,7 +525,8 @@ fn test_raw_pcm_decode_i16_le() {
     let buf =
         decode_raw_pcm(&mut std::io::Cursor::new(bytes), &config).expect("decode_raw_pcm i16");
     assert_eq!(buf.samples.len(), 3);
-    assert!((buf.samples[0] - 1.0).abs() < 1e-4);
+    assert_eq!(buf.samples[0], 32_767.0 / 32_768.0);
+    assert_eq!(buf.samples[1], -0.5);
     assert!(buf.samples[2].abs() < 1e-6);
 }
 

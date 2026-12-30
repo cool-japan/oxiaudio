@@ -15,7 +15,7 @@
 
 use std::io::Write;
 
-use oxiaudio_core::{AudioBuffer, OxiAudioError};
+use oxiaudio_core::{f32_to_pcm, AudioBuffer, OxiAudioError, Sample};
 
 /// Bit depth / sample format selection for AU encoding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +34,9 @@ pub enum AuEncoding {
 /// (no annotation string), so `data_offset` is fixed at 24.
 ///
 /// Samples are interleaved (as stored in `AudioBuffer`) and written in the
-/// chosen `encoding` format.
+/// chosen `encoding` format. For the integer formats they are multiplied by `2^(bits - 1)`,
+/// rounded, and limited to the range, so that samples from a file of that depth return bit
+/// for bit; NaN becomes 0. `F32` stores every value as it is.
 ///
 /// # Errors
 ///
@@ -69,13 +71,13 @@ pub fn encode_au<W: Write>(
     match encoding {
         AuEncoding::I16 => {
             for &s in &buf.samples {
-                let v = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+                let v = i16::from_f32(s);
                 writer.write_all(&v.to_be_bytes())?;
             }
         }
         AuEncoding::I24 => {
             for &s in &buf.samples {
-                let raw = (s.clamp(-1.0, 1.0) * 8_388_607.0_f32) as i32;
+                let raw = f32_to_pcm(s, 24);
                 // Write big-endian 24-bit: the upper 3 bytes of the sign-extended i32.
                 // i32::to_be_bytes() = [byte3, byte2, byte1, byte0]; skip byte3 (index 0)
                 // to get bytes [byte2, byte1, byte0] = the 24-bit big-endian value.
