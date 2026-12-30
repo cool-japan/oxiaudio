@@ -222,4 +222,4 @@ Fallible functions return [`oxiaudio_core::OxiAudioError`]. Resampling and spect
 
 ## License
 
-Apache-2.0 — COOLJAPAN OU (Team Kitasan)
+Apache-2.0 — COOLJAPAN OU (Team KitaSan)

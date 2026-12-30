@@ -232,4 +232,4 @@ All fallible functions return [`oxiaudio_core::OxiAudioError`]. The variants mos
 
 ## License
 
-Apache-2.0 — COOLJAPAN OU (Team Kitasan)
+Apache-2.0 — COOLJAPAN OU (Team KitaSan)

@@ -367,10 +367,10 @@ mod tests {
         let buf = sine_440hz_1s_48k_stereo();
         let resampled = dsp::resample(&buf, 44_100).expect("resample 48k→44.1k failed");
         assert_eq!(resampled.sample_rate, 44_100);
-        // 1 second at 44100 Hz stereo = 88200 samples (approximately, due to resampler delay)
+        // 1 second at 44100 Hz stereo = 88200 samples
         let expected = 44_100 * 2;
         let actual = resampled.samples.len();
-        let tolerance = 1000; // allow up to 500 frames of error for resampler latency
+        let tolerance = 2; // one frame, for rounding
         assert!(
             actual.abs_diff(expected) <= tolerance,
             "resample sample count: got {} expected ~{}",

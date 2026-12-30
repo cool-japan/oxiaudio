@@ -11,12 +11,12 @@
 use std::io::{self, Read};
 use std::path::Path;
 
-use oxiaudio_core::{AudioBuffer, ChannelLayout, OxiAudioError, SampleFormat};
+use oxiaudio_core::{pcm_to_f32, AudioBuffer, ChannelLayout, OxiAudioError, Sample, SampleFormat};
 
 /// AU encoding type constants (Sun/NeXT AU specification).
 ///
 /// Per the AU spec:
-///   2 = 8-bit linear PCM (unsigned)
+///   2 = 8-bit signed linear PCM
 ///   3 = 16-bit signed linear PCM (big-endian)
 ///   4 = 24-bit signed linear PCM (big-endian)
 ///   5 = 32-bit signed linear PCM (big-endian)
@@ -107,6 +107,8 @@ fn i24_be_to_i32(b: &[u8; 3]) -> i32 {
 /// Supports encodings 3 (i16 BE), 4 (i24 BE), and 6 (f32 BE) per the Sun/NeXT AU spec.
 /// Returns [`OxiAudioError::UnsupportedFormat`] for all other encodings.
 ///
+/// An integer of `n` bits is divided by `2^(n - 1)`, which is exact; floats are passed on as they are.
+///
 /// # Errors
 ///
 /// Returns [`OxiAudioError`] on I/O failure, malformed header, or unsupported encoding.
@@ -131,7 +133,7 @@ pub fn decode_au<R: Read>(reader: &mut R) -> Result<AudioBuffer<f32>, OxiAudioEr
             loop {
                 match reader.read_exact(&mut tmp) {
                     Ok(()) => {
-                        let s = i16::from_be_bytes(tmp) as f32 / i16::MAX as f32;
+                        let s = i16::from_be_bytes(tmp).to_f32();
                         samples.push(s);
                     }
                     Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
@@ -147,7 +149,7 @@ pub fn decode_au<R: Read>(reader: &mut R) -> Result<AudioBuffer<f32>, OxiAudioEr
                 match reader.read_exact(&mut tmp) {
                     Ok(()) => {
                         let raw = i24_be_to_i32(&tmp);
-                        let s = raw as f32 / 8_388_607.0_f32;
+                        let s = pcm_to_f32(raw, 24);
                         samples.push(s);
                     }
                     Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,

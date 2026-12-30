@@ -397,7 +397,7 @@ fn test_wav_f32_roundtrip_bit_exact() {
 
 /// WAV I16 encode → decode roundtrip.
 ///
-/// Tolerance: max abs diff ≤ 1 LSB at 16-bit depth = 1/32767 + small epsilon.
+/// Tolerance: half a step of 16 bits, from rounding.
 #[test]
 fn test_wav_i16_roundtrip_within_one_lsb() {
     use oxiaudio_core::AudioDecoder;
@@ -428,10 +428,8 @@ fn test_wav_i16_roundtrip_within_one_lsb() {
         "sample count must match for I16 roundtrip"
     );
 
-    // 1 LSB at 16-bit = 1/32768 ≈ 3.05e-5; allow 2 LSBs to account for the
-    // asymmetry between the encode scale (32767) and symphonia's decode divisor
-    // (32768), plus truncation rounding during encode.
-    let tolerance = 2.0f32 / 32768.0 + 1e-6;
+    // Encoder and decoder both use 32768.
+    let tolerance = 0.5f32 / 32768.0;
     let max_diff = buf
         .samples
         .iter()
@@ -441,7 +439,7 @@ fn test_wav_i16_roundtrip_within_one_lsb() {
 
     assert!(
         max_diff <= tolerance,
-        "WAV I16 roundtrip max diff {max_diff:.2e} exceeds 1-LSB tolerance {tolerance:.2e}"
+        "WAV I16 roundtrip max diff {max_diff:.2e} exceeds half a step {tolerance:.2e}"
     );
 
     let _ = std::fs::remove_file(&path);
@@ -449,8 +447,7 @@ fn test_wav_i16_roundtrip_within_one_lsb() {
 
 /// WAV I24 encode → decode roundtrip.
 ///
-/// Tolerance: 2 LSBs at 24-bit depth to account for the asymmetry between the
-/// encode scale (8_388_607 = 2^23 − 1) and symphonia's decode divisor (8_388_608 = 2^23).
+/// Tolerance: half a step of 24 bits, from rounding.
 #[test]
 fn test_wav_i24_roundtrip_within_one_lsb() {
     use oxiaudio_core::AudioDecoder;
@@ -481,9 +478,8 @@ fn test_wav_i24_roundtrip_within_one_lsb() {
         "sample count must match for I24 roundtrip"
     );
 
-    // 1 LSB at 24-bit = 1/8_388_608 ≈ 1.19e-7; allow 2 LSBs for the
-    // encode/decode scale asymmetry (encode: 8_388_607, decode: 8_388_608).
-    let tolerance = 2.0f32 / 8_388_608.0 + 1e-7;
+    // Encoder and decoder both use 2^23.
+    let tolerance = 0.5f32 / 8_388_608.0;
     let max_diff = buf
         .samples
         .iter()
@@ -493,7 +489,7 @@ fn test_wav_i24_roundtrip_within_one_lsb() {
 
     assert!(
         max_diff <= tolerance,
-        "WAV I24 roundtrip max diff {max_diff:.2e} exceeds 2-LSB tolerance {tolerance:.2e}"
+        "WAV I24 roundtrip max diff {max_diff:.2e} exceeds half a step {tolerance:.2e}"
     );
 
     let _ = std::fs::remove_file(&path);

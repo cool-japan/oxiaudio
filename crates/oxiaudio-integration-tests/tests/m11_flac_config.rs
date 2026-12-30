@@ -98,7 +98,7 @@ fn test_encode_flac_config_roundtrip() {
 
     assert_eq!(decoded.sample_rate, 44_100);
     assert_eq!(decoded.samples.len(), samples.len());
-    // 16-bit quantization: tolerance ~1/32767 ≈ 3e-5; use 1e-3 to be safe
+    // 16-bit quantization: half a step is 1.5e-5; use 1e-3 to be safe
     for (i, (&o, &d)) in samples.iter().zip(decoded.samples.iter()).enumerate() {
         assert!((o - d).abs() < 1e-3, "sample[{i}]: orig={o} decoded={d}");
     }

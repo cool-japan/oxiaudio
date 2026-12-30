@@ -2,7 +2,7 @@
 //! TPDF dithering, and seekless streaming WAV output.
 
 use hound::{SampleFormat as HoundSampleFormat, WavSpec, WavWriter};
-use oxiaudio_core::{AudioBuffer, AudioEncoder, AudioMetadata, OxiAudioError};
+use oxiaudio_core::{f32_to_pcm, AudioBuffer, AudioEncoder, AudioMetadata, OxiAudioError, Sample};
 
 use crate::wav_ext;
 
@@ -36,6 +36,11 @@ pub fn apply_tpdf_dither(samples: &mut [f32], noise_bits: u8) {
 
 /// Bit depth / sample format for WAV encoding.
 ///
+/// For the integer formats of `n` bits, a sample is multiplied by `2^(n - 1)`, rounded, and limited
+/// to the range ([`oxiaudio_core::f32_to_pcm`]): samples from a file of that depth return bit for bit
+/// (of 32 bits, `f32` holds 24 significant ones). `-1.0` is the lowest value; `+1.0` and everything
+/// beyond is the highest one; NaN is silence.
+///
 /// The `Default` variant is `F32`, which preserves the M1/M2 behaviour
 /// (32-bit IEEE float PCM).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -43,15 +48,43 @@ pub enum WavBitDepth {
     /// 32-bit IEEE 754 floating-point — lossless round-trip from `AudioBuffer<f32>`.
     #[default]
     F32,
-    /// 16-bit signed integer PCM. Each sample is scaled by `i16::MAX` (32767).
+    /// 16-bit signed integer PCM. Each sample is scaled by 2^15 (32 768).
     I16,
-    /// 24-bit signed integer PCM. Each sample is scaled by `8_388_607` (2^23 − 1).
+    /// 24-bit signed integer PCM. Each sample is scaled by 2^23 (8 388 608).
     I24,
-    /// 32-bit signed integer PCM. Each sample is scaled by `i32::MAX`.
+    /// 32-bit signed integer PCM. Each sample is scaled by 2^31.
     I32,
     /// 8-bit unsigned integer PCM (WAV spec: 0=min, 128=silence, 255=max).
     /// Stored as unsigned on disk; hound handles the signed↔unsigned conversion.
     U8,
+}
+
+/// Append `samples` to a file of hound's, converted to `bit_depth`.
+pub(crate) fn write_samples<W: std::io::Write + std::io::Seek>(
+    writer: &mut WavWriter<W>,
+    samples: &[f32],
+    bit_depth: WavBitDepth,
+) -> Result<(), OxiAudioError> {
+    fn write<W: std::io::Write + std::io::Seek, S: hound::Sample>(
+        writer: &mut WavWriter<W>,
+        samples: impl Iterator<Item = S>,
+    ) -> Result<(), OxiAudioError> {
+        for sample in samples {
+            writer
+                .write_sample(sample)
+                .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
+        }
+        Ok(())
+    }
+    let samples = samples.iter().copied();
+    match bit_depth {
+        WavBitDepth::F32 => write(writer, samples),
+        WavBitDepth::I16 => write(writer, samples.map(i16::from_f32)),
+        WavBitDepth::I24 => write(writer, samples.map(|s| f32_to_pcm(s, 24))),
+        WavBitDepth::I32 => write(writer, samples.map(i32::from_f32)),
+        // hound adds the 128 that makes these unsigned
+        WavBitDepth::U8 => write(writer, samples.map(|s| f32_to_pcm(s, 8) as i8)),
+    }
 }
 
 // ─── WavEncoder ───────────────────────────────────────────────────────────────
@@ -173,99 +206,7 @@ impl AudioEncoder for WavEncoder {
         let mut writer =
             WavWriter::new(dst, spec).map_err(|e| OxiAudioError::Encode(e.to_string()))?;
 
-        match self.bit_depth {
-            WavBitDepth::F32 => {
-                for &sample in &buf.samples {
-                    writer
-                        .write_sample(sample)
-                        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-                }
-            }
-            WavBitDepth::I16 => {
-                // Pre-convert using chunks_exact so the compiler can auto-vectorize
-                // the conversion loop (SIMD hint via fixed-width chunk iteration).
-                let converted: Vec<i16> = buf
-                    .samples
-                    .chunks_exact(8)
-                    .flat_map(|chunk| {
-                        chunk
-                            .iter()
-                            .map(|&s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
-                    })
-                    .chain(
-                        buf.samples
-                            .chunks_exact(8)
-                            .remainder()
-                            .iter()
-                            .map(|&s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16),
-                    )
-                    .collect();
-                for val in converted {
-                    writer
-                        .write_sample(val)
-                        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-                }
-            }
-            WavBitDepth::I24 => {
-                // Pre-convert using chunks_exact for SIMD auto-vectorization.
-                let converted: Vec<i32> = buf
-                    .samples
-                    .chunks_exact(8)
-                    .flat_map(|chunk| {
-                        chunk
-                            .iter()
-                            .map(|&s| (s.clamp(-1.0, 1.0) * 8_388_607.0_f32) as i32)
-                    })
-                    .chain(
-                        buf.samples
-                            .chunks_exact(8)
-                            .remainder()
-                            .iter()
-                            .map(|&s| (s.clamp(-1.0, 1.0) * 8_388_607.0_f32) as i32),
-                    )
-                    .collect();
-                for val in converted {
-                    writer
-                        .write_sample(val)
-                        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-                }
-            }
-            WavBitDepth::I32 => {
-                // Pre-convert using chunks_exact for SIMD auto-vectorization.
-                let converted: Vec<i32> = buf
-                    .samples
-                    .chunks_exact(8)
-                    .flat_map(|chunk| {
-                        chunk
-                            .iter()
-                            .map(|&s| (s.clamp(-1.0, 1.0) * i32::MAX as f32) as i32)
-                    })
-                    .chain(
-                        buf.samples
-                            .chunks_exact(8)
-                            .remainder()
-                            .iter()
-                            .map(|&s| (s.clamp(-1.0, 1.0) * i32::MAX as f32) as i32),
-                    )
-                    .collect();
-                for val in converted {
-                    writer
-                        .write_sample(val)
-                        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-                }
-            }
-            WavBitDepth::U8 => {
-                // hound's i8 Sample impl converts to unsigned by adding 128 (WAV spec).
-                // Scale f32 [-1, 1] to i8 [-127, 127]; hound writes it as u8 [1, 255].
-                // Silence (0.0) → i8(0) → u8(128) — correct per WAV 8-bit PCM spec.
-                for &s in &buf.samples {
-                    let val: i8 = (s.clamp(-1.0, 1.0) * 127.0) as i8;
-                    writer
-                        .write_sample(val)
-                        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-                }
-            }
-        }
+        write_samples(&mut writer, &buf.samples, self.bit_depth)?;
 
         writer
             .finalize()
@@ -420,8 +361,7 @@ pub fn encode_wav_streaming<W: std::io::Write>(
 
     // Write samples as I16 LE
     for &s in &buf.samples {
-        let sample_i16 = (s.clamp(-1.0, 1.0) * 32767.0) as i16;
-        writer.write_all(&sample_i16.to_le_bytes())?;
+        writer.write_all(&i16::from_f32(s).to_le_bytes())?;
     }
 
     Ok(())

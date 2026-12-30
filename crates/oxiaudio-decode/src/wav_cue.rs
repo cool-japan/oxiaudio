@@ -246,7 +246,7 @@ fn skip_chunk<R: Seek>(reader: &mut R, chunk_size: u32) -> Result<(), OxiAudioEr
     reader
         .seek(SeekFrom::Current(chunk_size as i64))
         .map_err(OxiAudioError::Io)?;
-    if chunk_size % 2 != 0 {
+    if !chunk_size.is_multiple_of(2) {
         reader
             .seek(SeekFrom::Current(1))
             .map_err(OxiAudioError::Io)?;

@@ -319,7 +319,7 @@ fn nlsf_ec_row(cb1_index: usize, i: usize) -> usize {
     const NLSF_STAGE2_ROW: usize = 9;
     let sel_base = cb1_index * 10 / 2;
     let entry = NLSF_CB2_SELECT_NB_MB[sel_base + i / 2];
-    if i % 2 == 0 {
+    if i.is_multiple_of(2) {
         (((entry >> 1) & 7) as usize) * NLSF_STAGE2_ROW
     } else {
         (((entry >> 5) & 7) as usize) * NLSF_STAGE2_ROW

@@ -97,7 +97,7 @@ impl FirFilter {
         // increment even inputs to the nearest odd value.
         let n = {
             let n0 = num_taps.max(1);
-            if n0 % 2 == 0 {
+            if n0.is_multiple_of(2) {
                 n0 + 1
             } else {
                 n0

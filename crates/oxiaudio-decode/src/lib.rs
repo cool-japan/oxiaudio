@@ -55,7 +55,7 @@ pub use wav_cue::{parse_wav_cues, parse_wav_cues_reader, WavCuePoint};
 pub use wavpack::{decode_wavpack, decode_wavpack_file, WAVPACK_MAGIC};
 
 use oxiaudio_core::{
-    AudioBuffer, AudioDecoder, AudioMetadata, ChannelLayout, OxiAudioError, SampleFormat,
+    AudioBuffer, AudioDecoder, AudioMetadata, ChannelLayout, OxiAudioError, Sample, SampleFormat,
 };
 use symphonia::core::{
     codecs::audio::AudioDecoderOptions,
@@ -848,8 +848,8 @@ fn extract_id3v1_string(bytes: &[u8]) -> String {
 
 /// Decode an audio file and return samples as 16-bit signed integers.
 ///
-/// Each f32 sample is clamped to `[-1.0, 1.0]`, scaled by 32767.0, and rounded.
-/// The resulting integers are guaranteed to lie in `[-32768, 32767]`.
+/// Each f32 sample is multiplied by 32768, rounded, and limited to `[-32768, 32767]`: samples of a file of
+/// up to 16 bits return bit for bit (those of 8 bits times 256).
 ///
 /// # Errors
 ///
@@ -858,11 +858,7 @@ fn extract_id3v1_string(bytes: &[u8]) -> String {
 #[must_use = "discarding the Result ignores decode errors"]
 pub fn decode_to_i16(path: &std::path::Path) -> Result<AudioBuffer<i16>, OxiAudioError> {
     let buf = decode_file(path)?;
-    let samples: Vec<i16> = buf
-        .samples
-        .iter()
-        .map(|&s| (s.clamp(-1.0, 1.0) * 32767.0).round() as i16)
-        .collect();
+    let samples: Vec<i16> = buf.samples.iter().map(|&s| i16::from_f32(s)).collect();
     Ok(AudioBuffer {
         samples,
         sample_rate: buf.sample_rate,
@@ -917,9 +913,9 @@ pub fn decode_to_f64(path: impl AsRef<std::path::Path>) -> Result<AudioBuffer<f6
 
 /// Decode an audio file and return samples as 32-bit signed integers (full range).
 ///
-/// Each f32 sample is clamped to `[-1.0, 1.0]`, scaled by `i32::MAX` (`2147483647`), and rounded.
-/// Due to f32 precision, `+1.0 * i32::MAX as f32` rounds to `2147483648.0` which is clamped to
-/// `i32::MAX` on cast, yielding `2147483647`.
+/// Each f32 sample is multiplied by 2^31, rounded, and limited to the range of `i32`; `+1.0` is `i32::MAX`.
+/// Samples of a file of 16 or 24 bits are exact, times 65536 or 256. Of a file of 32 bits, only 24 significant
+/// bits remain, because the samples pass through `f32`.
 ///
 /// # Errors
 ///
@@ -928,18 +924,7 @@ pub fn decode_to_f64(path: impl AsRef<std::path::Path>) -> Result<AudioBuffer<f6
 #[must_use = "discarding the Result ignores decode errors"]
 pub fn decode_to_i32(path: &std::path::Path) -> Result<AudioBuffer<i32>, OxiAudioError> {
     let buf = decode_file(path)?;
-    // i32::MAX as f32 is 2147483648.0 (rounds up in f32); multiplying a clamped f32 by it and
-    // rounding then casting will produce at most i32::MAX thanks to saturating_cast behavior.
-    // We use f64 intermediate to prevent the f32 overflow at +1.0 * (i32::MAX as f32).
-    let samples: Vec<i32> = buf
-        .samples
-        .iter()
-        .map(|&s| {
-            let clamped = f64::from(s).clamp(-1.0, 1.0);
-            // scaled is in [-2147483647.0, 2147483647.0] — fits in i32.
-            (clamped * f64::from(i32::MAX)).round() as i32
-        })
-        .collect();
+    let samples: Vec<i32> = buf.samples.iter().map(|&s| i32::from_f32(s)).collect();
     Ok(AudioBuffer {
         samples,
         sample_rate: buf.sample_rate,
@@ -1177,17 +1162,8 @@ mod metadata_api_tests {
         let samples: Vec<i16> = vec![i16::MAX, i16::MIN, 0, 16383, -16384];
         let path = write_tmp_wav("oxiaudio_test_decode_i16_overflow.wav", 8_000, &samples);
         let result = decode_to_i16(&path).expect("decode_to_i16 must succeed");
-        // The positive extreme (i16::MAX) should decode as a large positive value.
-        // The negative extreme (i16::MIN+1 after symmetry) should decode as a large negative value.
-        // We verify that the decoded buffer is non-empty and sample_rate is preserved.
-        assert!(!result.samples.is_empty(), "must have samples");
+        assert_eq!(result.samples, samples);
         assert_eq!(result.sample_rate, 8_000);
-        // Positive sample must be > 0 and negative sample (if present) must be < 0.
-        let has_positive = result.samples.iter().any(|&s| s > 0);
-        assert!(
-            has_positive,
-            "expected at least one positive sample in result"
-        );
     }
 
     #[test]

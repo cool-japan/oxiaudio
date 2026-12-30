@@ -127,10 +127,10 @@ All functions accept an `AudioBuffer<f32>` and return `Result<_, oxiaudio_core::
 | `write_aiff` / `write_aiff_file` | fn | Write 16-bit big-endian PCM AIFF |
 | `write_aiff_with_chunks` | fn | AIFF with optional NAME / AUTH / ANNO chunks |
 | `encode_aiff_with_metadata` | fn | AIFF with metadata |
-| `AiffBitDepth` | enum | 8 / 16 / 24-bit + 32-bit float selector |
+| `AiffBitDepth` | enum | 16 / 24-bit selector |
 | `AiffStreamEncoder` | struct | Chunk-by-chunk AIFF writer |
 | `write_aiffc` / `write_aiffc_file` | fn | Write AIFF-C |
-| `AiffcCodec` | enum | `NONE`, `ULAW`, `ALAW` compression selector |
+| `AiffcCodec` | enum | `None` (big-endian) or `Sowt` (little-endian), both uncompressed 16-bit |
 
 ### AU / SND (`au`)
 
@@ -216,4 +216,4 @@ All fallible functions return [`oxiaudio_core::OxiAudioError`]:
 
 ## License
 
-Apache-2.0 — COOLJAPAN OU (Team Kitasan)
+Apache-2.0 — COOLJAPAN OU (Team KitaSan)

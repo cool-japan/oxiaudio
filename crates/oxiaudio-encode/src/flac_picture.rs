@@ -1,30 +1,26 @@
-/// FLAC METADATA_BLOCK_PICTURE (type 6) — album art embedding.
-///
-/// The FLAC picture block follows the FLAC specification section 9.3.7.
-/// Payload layout (all big-endian):
-/// ```text
-/// picture_type:        u32
-/// mime_length:         u32
-/// mime_type:           [u8; mime_length]
-/// description_length:  u32
-/// description:         [u8; description_length]  (UTF-8)
-/// width:               u32
-/// height:              u32
-/// color_depth:         u32
-/// color_count:         u32
-/// data_length:         u32
-/// data:                [u8; data_length]
-/// ```
+//! FLAC METADATA_BLOCK_PICTURE (type 6) — album art embedding.
+//!
+//! The FLAC picture block follows the FLAC specification section 9.3.7.
+//! Payload layout (all big-endian):
+//! ```text
+//! picture_type:        u32
+//! mime_length:         u32
+//! mime_type:           [u8; mime_length]
+//! description_length:  u32
+//! description:         [u8; description_length]  (UTF-8)
+//! width:               u32
+//! height:              u32
+//! color_depth:         u32
+//! color_count:         u32
+//! data_length:         u32
+//! data:                [u8; data_length]
+//! ```
 use std::io::{Seek, Write};
 
-use flacenc::bitsink::ByteSink;
-use flacenc::component::{BitRepr, MetadataBlockData};
-use flacenc::error::Verify;
-use flacenc::source::MemSource;
 use oxiaudio_core::{AudioBuffer, OxiAudioError};
 
-use crate::flac_core::{block_size_for_level, clamp_flac_bits, flac_full_scale};
-use crate::flac_meta::FlacMetaConfig;
+use crate::flac_meta::{comment_blocks, FlacMetaConfig};
+use crate::flac_writer::write_flac;
 
 // ─── FlacPicture ─────────────────────────────────────────────────────────────
 
@@ -91,8 +87,7 @@ impl FlacPicture {
 
     /// Serialize to a FLAC `METADATA_BLOCK_PICTURE` binary payload (block type 6).
     ///
-    /// The returned `Vec<u8>` is the raw payload that is passed to
-    /// `MetadataBlockData::new_unknown(6, &payload)`.
+    /// The returned `Vec<u8>` is the raw payload, without the header of the block.
     pub(crate) fn to_block_payload(&self) -> Vec<u8> {
         let mime_bytes = self.mime_type.as_bytes();
         let desc_bytes = self.description.as_bytes();
@@ -125,91 +120,6 @@ impl FlacPicture {
     }
 }
 
-// ─── Shared encode helper ─────────────────────────────────────────────────────
-
-/// Build a FLAC `Stream` from `buf` using `config`, then invoke `extra_blocks`
-/// to add any extra metadata blocks before serialising to `writer`.
-fn encode_flac_with_extra_blocks<W, F>(
-    buf: &AudioBuffer<f32>,
-    mut writer: W,
-    config: &FlacMetaConfig,
-    extra_blocks: F,
-) -> Result<(), OxiAudioError>
-where
-    W: Write + Seek,
-    F: FnOnce(&mut flacenc::component::Stream) -> Result<(), OxiAudioError>,
-{
-    let channels = buf.channels.channel_count();
-    let block_size = block_size_for_level(config.compression_level);
-    let bits = clamp_flac_bits(config.bits_per_sample);
-    let scale = flac_full_scale(bits);
-
-    let pcm: Vec<i32> = buf
-        .samples
-        .iter()
-        .map(|&s| (s.clamp(-1.0, 1.0) * scale) as i32)
-        .collect();
-
-    let source = MemSource::from_samples(&pcm, channels, bits as usize, buf.sample_rate as usize);
-
-    let mut cfg = flacenc::config::Encoder::default();
-    cfg.block_size = block_size;
-    let cfg = cfg
-        .into_verified()
-        .map_err(|(_, e)| OxiAudioError::Encode(e.to_string()))?;
-
-    let mut stream = flacenc::encode_with_fixed_block_size(&cfg, source, block_size)
-        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-
-    stream
-        .stream_info_mut()
-        .set_block_sizes(block_size, block_size)
-        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-
-    // Inject Vorbis comment block (type 4) if present.
-    if !config.comments.is_empty() {
-        let payload = build_vorbis_comment_payload(&config.comments);
-        let block = MetadataBlockData::new_unknown(4, &payload)
-            .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-        stream.add_metadata_block(block);
-    }
-
-    // Let the caller inject additional blocks (e.g. PICTURE).
-    extra_blocks(&mut stream)?;
-
-    let mut sink = ByteSink::with_capacity(stream.count_bits());
-    stream
-        .write(&mut sink)
-        .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-
-    writer
-        .write_all(sink.as_slice())
-        .map_err(OxiAudioError::Io)?;
-
-    Ok(())
-}
-
-/// Build a raw VORBIS_COMMENT (type 4) payload (little-endian, Ogg Vorbis layout).
-fn build_vorbis_comment_payload(comments: &[(String, String)]) -> Vec<u8> {
-    const VENDOR: &str = concat!("OxiAudio ", env!("CARGO_PKG_VERSION"));
-    let vendor_bytes = VENDOR.as_bytes();
-
-    let mut payload = Vec::new();
-    let vlen = vendor_bytes.len() as u32;
-    payload.extend_from_slice(&vlen.to_le_bytes());
-    payload.extend_from_slice(vendor_bytes);
-
-    payload.extend_from_slice(&(comments.len() as u32).to_le_bytes());
-    for (key, value) in comments {
-        let entry = format!("{key}={value}");
-        let entry_bytes = entry.as_bytes();
-        payload.extend_from_slice(&(entry_bytes.len() as u32).to_le_bytes());
-        payload.extend_from_slice(entry_bytes);
-    }
-
-    payload
-}
-
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 /// Encode an [`AudioBuffer<f32>`] to FLAC with an embedded cover-art picture.
@@ -234,25 +144,29 @@ pub fn encode_flac_with_picture<W: Write + Seek>(
 /// Encode an [`AudioBuffer<f32>`] to FLAC with both Vorbis comments and cover art.
 ///
 /// Blocks are written in order: `STREAMINFO` → `VORBIS_COMMENT` (if any
-/// comments are set) → `PICTURE`.
+/// comments are set) → `PICTURE`. Samples are converted as described at
+/// [`FlacEncoder`][crate::FlacEncoder].
 ///
 /// # Errors
 ///
-/// Returns [`OxiAudioError`] on configuration, encode, or I/O failure.
+/// Returns [`OxiAudioError`] on configuration, encode, or I/O failure, or if the picture
+/// is larger than a FLAC metadata block can be (16 MiB).
 #[must_use = "discarding the Result ignores encode errors"]
 pub fn encode_flac_with_metadata_and_picture<W: Write + Seek>(
     buf: &AudioBuffer<f32>,
-    writer: W,
+    mut writer: W,
     meta: &FlacMetaConfig,
     picture: &FlacPicture,
 ) -> Result<(), OxiAudioError> {
-    let payload = picture.to_block_payload();
-    encode_flac_with_extra_blocks(buf, writer, meta, |stream| {
-        let block = MetadataBlockData::new_unknown(6, &payload)
-            .map_err(|e| OxiAudioError::Encode(e.to_string()))?;
-        stream.add_metadata_block(block);
-        Ok(())
-    })
+    let mut metadata = comment_blocks(meta);
+    metadata.push((6, picture.to_block_payload()));
+    write_flac(
+        buf,
+        meta.compression_level,
+        meta.bits_per_sample,
+        &metadata,
+        &mut writer,
+    )
 }
 
 /// File-based convenience wrapper around [`encode_flac_with_picture`].

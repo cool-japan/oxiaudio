@@ -2,24 +2,32 @@
 
 Workspace-wide task list. Individual sub-crate TODOs live under `crates/<crate>/TODO.md`.
 
-## Current Status (as of 2026-08-06, v0.2.2)
+## Next version
 
-All M0–M23 milestones are **complete**. Full release-gate sweep re-measured 2026-08-06 against the
+- [ ] LAME: the target of the average bitrate has no effect (`lame_set_VBR_mean_bitrate_kbps` is not called; `mp3lame-encoder` offers it only through `unsafe`)
+- [ ] AIFF, AIFF-C: padding byte after SSND data of odd length, in the writers and the reader
+- [ ] WavPack: refuses 16-bit files of ffmpeg ("float-data blocks")
+- [ ] `oxiaudio_encode::apply_tpdf_dither`: its noise is 1/4 of a step, its text says half
+- [ ] FLAC above 96 kHz (`flacenc` refuses it), FLAC files without samples when reading (Symphonia)
+
+## Current Status (as of 2026-12-30, v0.2.2)
+
+All M0–M23 milestones are **complete**. Full release-gate sweep re-measured 2026-12-30 against the
 working tree:
 
-- 1,136 tests passing / 5 skipped with default features and 1,242 passing / 6 skipped with
+- 1,165 tests passing / 5 skipped with default features and 1,271 passing / 6 skipped with
   `--all-features` (`cargo nextest run --no-fail-fast --workspace`), zero compiler warnings in both
   runs. `--all-features` activates the opt-in `mp3-encode-lame` feature and builds `mp3lame-sys`
   from vendored C (autotools); it succeeds on a machine with a C toolchain, so no `--exclude`
   workaround is needed.
-- 63 doc tests passing / 4 ignored (`cargo test --doc --workspace --all-features`).
+- 65 doc tests passing / 4 ignored (`cargo test --doc --workspace --all-features`).
 - 0 clippy warnings (`cargo clippy --workspace --all-targets --all-features -- -D warnings`).
 - 0 rustdoc warnings (`RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps`) —
   four public doc comments in `oxiaudio-encode` that linked to private items were converted to plain
   code spans as part of this sweep.
 - `cargo fmt --all -- --check` clean; `cargo deny check bans` reports `bans ok`.
 - `cargo publish --dry-run --allow-dirty -p oxiaudio-core` passes. The five downstream crates fail
-  the dry-run only on `oxiaudio-core = "^0.2.1"` not yet being on crates.io — the expected
+  the dry-run only on `oxiaudio-core = "^0.2.2"` not yet being on crates.io — the expected
   intra-workspace ordering artefact, resolved by publishing in topological order.
 
 Recent fixes (2026-06-03b):
@@ -33,9 +41,9 @@ Recent fixes (2026-06-03b):
 - **oxiaudio-encode-mp3-lame**: M0–M23 complete. BOUNDED_FFI LAME MP3 encoder, CBR/VBR/ABR, all 14 bitrates, ID3v2.4 tags (APIC/USLT/ReplayGain), streaming encoder, gapless playback (iTunSMPB).
 - **oxiaudio-dsp**: M0–M23 complete. Resample (rubato), gain/normalize, channel utils, STFT/iSTFT/mel-spectrogram (OxiFFT), phase vocoder, channel vocoder, biquad/Butterworth/Chebyshev/Elliptic/FIR filters, parametric EQ, compressor/limiter/gate/expander/de-esser/multiband, delay/chorus/flanger/phaser/tremolo/vibrato, Freeverb/ConvolutionReverb, YIN/pYIN pitch detection, spectral features (MFCC/chroma/centroid/etc.), EBU R128 loudness, beat tracking/onset detection.
 - **oxiaudio** (facade): M0–M23 complete. Full decode/encode/DSP convenience API, streaming transcode, batch conversion, TranscodeStream, DspChain.
-- **Total workspace SLOC**: 39,706 lines of code across 95 Rust source files in `crates/*/src`
+- **Total workspace SLOC**: 39,662 lines of code across 96 Rust source files in `crates/*/src`
   (`tokei crates/*/src`, Code column, production code only — excludes `tests/`, `benches/`, and
-  `examples/`; re-measured 2026-08-06) across the 6 published
+  `examples/`; re-measured 2026-12-30) across the 6 published
   crates (core/decode/encode/encode-mp3-lame/dsp/oxiaudio). The 7th workspace member,
   `oxiaudio-integration-tests`, is `publish = false` with an empty `src/lib.rs` and contributes 0
   lines to this count.
@@ -191,7 +199,7 @@ _Status reconciled 2026-08-04 against the actual working tree (commit `20c2a63` 
 - [ ] **A/hard** Real SILK wideband low band for hybrid mode — see the scoped note under A4 below. Not attempted in this wave; the hybrid layer's *bitstream* correctness was landed instead, which is the prerequisite for it.
 
 **Cross-cutting hygiene (2026-08-04 wave):**
-- [x] **B/easy** `rustfmt.toml` + `clippy.toml` at the workspace root (MSRV pinned to `rust-version = "1.80"`, matching `Cargo.toml`).
+- [x] **B/easy** `rustfmt.toml` + `clippy.toml` at the workspace root (MSRV pinned to the `rust-version` of `Cargo.toml`).
 - [x] **B/easy** `deny.toml` extended with the full COOLJAPAN banned-crate table; documented, dated exception for the `rubato → realfft → rustfft` transitive edge.
 - [x] **B/easy** Two `oxiaudio-encode-mp3-lame` dev-dependencies switched from raw `path =` to `{ workspace = true }`.
 - [x] **B/easy** `AudioPipeline::latency_hint()` reimplemented on top of `total_latency_frames()` instead of a hardcoded-0 stub.

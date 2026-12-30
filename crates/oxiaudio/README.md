@@ -212,4 +212,4 @@ let v: &str = env!("CARGO_PKG_VERSION"); // crate version
 
 ## License
 
-Apache-2.0 — COOLJAPAN OU (Team Kitasan)
+Apache-2.0 — COOLJAPAN OU (Team KitaSan)

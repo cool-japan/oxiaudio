@@ -5,7 +5,7 @@ BOUNDED_FFI MP3 encoder via LAME (mp3lame-encoder 0.2.4). Supports CBR (64/128/1
 plain Rust with no C linkage and exposes only `compute_replaygain_gain_approx`. M0–M23 complete —
 also ID3v2.4 (APIC / USLT / ReplayGain TXXX) and gapless playback (Xing/LAME + iTunSMPB).
 1,833 SLOC of production code across 7 source files in `src/`
-(`tokei crates/oxiaudio-encode-mp3-lame/src`, Code column, measured 2026-08-06); 3 tests passing
+(`tokei crates/oxiaudio-encode-mp3-lame/src`, Code column, measured 2026-12-30); 3 tests passing
 with default features (the FFI-independent surface) and 82 with `--all-features`.
 
 ## Core Implementation

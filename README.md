@@ -2,7 +2,7 @@
 
 Pure-Rust audio processing workspace: decode, encode, DSP effects, and spectral analysis.
 
-**Version:** 0.2.2 | **MSRV:** 1.80 | **License:** Apache-2.0
+**Version:** 0.2.2 | **MSRV:** 1.87 | **License:** Apache-2.0
 
 ## Format Support
 
@@ -111,11 +111,11 @@ oxiaudio::encode_flac(&with_reverb, Path::new("output.flac")).expect("encode fai
 
 All M0–M23 milestones complete.
 
-- **1,136 tests passing / 5 skipped** (default features) / **1,242 tests passing / 6 skipped**
-  (`--all-features`), plus **63 doc tests** — 0 clippy warnings, 0 rustdoc warnings
+- **1,165 tests passing / 5 skipped** (default features) / **1,271 tests passing / 6 skipped**
+  (`--all-features`), plus **65 doc tests** — 0 clippy warnings, 0 rustdoc warnings
   (`cargo nextest run --workspace` / `cargo test --doc --workspace --all-features` /
-  `cargo clippy --all-targets --all-features -- -D warnings`, measured 2026-08-06)
-- **39,706 lines of production Rust** (`tokei crates/*/src`, Code column) across 95 source files in the
+  `cargo clippy --all-targets --all-features -- -D warnings`, measured 2026-12-30)
+- **39,662 lines of production Rust** (`tokei crates/*/src`, Code column) across 96 source files in the
   6 published crates (a 7th workspace member, `oxiaudio-integration-tests`, is a `publish = false`
   test-only harness with an empty `src/lib.rs` — it contributes 0 lines to this count)
 - All major codecs, DSP algorithms, and tagging formats implemented

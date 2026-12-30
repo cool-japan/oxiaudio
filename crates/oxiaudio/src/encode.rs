@@ -16,7 +16,7 @@ pub use oxiaudio_encode::FlacConfig;
 /// Write an `AudioBuffer<f32>` as AIFF (16-bit signed big-endian PCM) to the file at `path`.
 pub use oxiaudio_encode::write_aiff_file;
 
-/// Bit-depth selector for AIFF encoding (8-bit, 16-bit, 24-bit, 32-bit float).
+/// Bit-depth selector for AIFF encoding (16-bit or 24-bit).
 pub use oxiaudio_encode::AiffBitDepth;
 
 /// Sample format selector for AU/SND encoding (I16, I24, F32).
@@ -162,7 +162,10 @@ pub fn encode_wav(
     WavEncoder::default().encode(buf, writer)
 }
 
-/// Encode an `AudioBuffer<f32>` to a FLAC file at the given path.
+/// Encode an `AudioBuffer<f32>` to a FLAC file of 24 bits at the given path.
+///
+/// Samples from a file of up to 24 bits return bit for bit. NaN and infinity are an error; see
+/// `oxiaudio_encode::FlacEncoder` for how samples are converted.
 ///
 /// `compression_level` is taken from `FlacEncoder::default()` (level 5).
 /// Use `oxiaudio_encode::FlacEncoder` directly for custom compression levels.
@@ -297,7 +300,7 @@ pub fn encode_au(
 
 // ─── M18 encode additions ─────────────────────────────────────────────────────
 
-/// AIFF-C compression codec selector (NONE = uncompressed, ULAW = μ-law, ALAW = A-law).
+/// AIFF-C codec selector: uncompressed 16-bit samples, big-endian (`None`) or little-endian (`Sowt`).
 pub use oxiaudio_encode::AiffcCodec;
 
 /// Write an AIFF-C file to any `Write + Seek` destination.
@@ -461,6 +464,8 @@ pub use oxiaudio_encode::encode_flac_with_md5;
 pub use oxiaudio_encode::encode_flac_with_md5_file;
 
 /// Inject (or overwrite) the MD5 checksum in an existing FLAC file's STREAMINFO block in-place.
+///
+/// All FLAC functions store it already; this is for files whose field is empty or wrong.
 pub use oxiaudio_encode::inject_flac_md5;
 
 // ─── M19 — FLAC seektable + WAV progress + FLAC picture + WAV cue ───────────
@@ -483,11 +488,9 @@ pub use oxiaudio_encode::encode_wav_with_progress;
 /// The final invocation always passes `(total_frames, total_frames)`.
 pub use oxiaudio_encode::encode_flac_with_progress;
 
-/// Encode an `AudioBuffer<f32>` to FLAC using rayon to parallelise the f32 → i32
-/// PCM sample-conversion step, then encode sequentially with flacenc.
+/// Encode an `AudioBuffer<f32>` to FLAC with an explicit level and bit depth, using several threads.
 ///
-/// Returns the same output as [`encode_flac`] but benefits from multi-core throughput
-/// for the conversion phase on large buffers.
+/// Writes the same file as [`encode_flac_with_config`], which uses several threads as well.
 pub use oxiaudio_encode::encode_flac_parallel;
 
 // ─── M19 — FLAC picture + WAV cue ────────────────────────────────────────────

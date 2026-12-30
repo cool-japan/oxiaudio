@@ -2,7 +2,7 @@
 //!
 //! 🤖 Generated with [SplitRS](https://github.com/cool-japan/splitrs)
 
-use oxiaudio_core::{AudioBuffer, OxiAudioError};
+use oxiaudio_core::{AudioBuffer, OxiAudioError, Sample};
 
 /// Tuned comb-filter delay lengths in samples at 44100 Hz (Jezar / Freeverb).
 pub(crate) const COMB_TUNINGS: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
@@ -334,10 +334,7 @@ pub fn load_ir_from_wav_bytes(bytes: &[u8]) -> Result<AudioBuffer<f32>, OxiAudio
     let samples_f32: Vec<f32> = match bits_per_sample {
         8 => raw
             .chunks_exact(n_channels)
-            .map(|frame| {
-                let s = frame[0] as f32;
-                (s - 128.0) / 128.0
-            })
+            .map(|frame| frame[0].to_f32())
             .collect(),
         16 => raw
             .chunks_exact(n_channels * 2)
@@ -345,7 +342,7 @@ pub fn load_ir_from_wav_bytes(bytes: &[u8]) -> Result<AudioBuffer<f32>, OxiAudio
                 let lo = frame[0];
                 let hi = frame[1];
                 let s = i16::from_le_bytes([lo, hi]);
-                f32::from(s) / 32768.0
+                s.to_f32()
             })
             .collect(),
         _ => return Err(err("WAV: unsupported bit depth (internal error)")),

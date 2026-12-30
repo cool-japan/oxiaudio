@@ -6,8 +6,8 @@ expander/de-esser/multiband compressor, Freeverb + convolution reverb, YIN/pYIN 
 onset/beat tracking, spectral subtraction + Wiener noise reduction, chroma/tonnetz/spectral-contrast
 features and EBU R128 / ReplayGain loudness. Codebase split into modules: biquad, spectral,
 dynamics, effects, loudness. All AudioFilter traits implemented. Zero clippy warnings.
-9,847 SLOC of production code across 21 source files in `src/` (`tokei crates/oxiaudio-dsp/src`,
-Code column, measured 2026-08-06); 196 tests passing with default features, 206 with
+9,860 SLOC of production code across 21 source files in `src/` (`tokei crates/oxiaudio-dsp/src`,
+Code column, measured 2026-12-30); 197 tests passing with default features, 207 with
 `--all-features`.
 
 ## Core Implementation

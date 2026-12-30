@@ -124,4 +124,4 @@ All fallible functions return [`oxiaudio_core::OxiAudioError`] — most failures
 
 ## License
 
-Apache-2.0 — COOLJAPAN OU (Team Kitasan)
+Apache-2.0 — COOLJAPAN OU (Team KitaSan)

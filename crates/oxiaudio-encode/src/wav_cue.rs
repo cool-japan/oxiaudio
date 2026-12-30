@@ -7,7 +7,7 @@
 /// Reference: <https://www.recordingblogs.com/wiki/cue-chunk-of-a-wave-file>
 use std::io::{Seek, SeekFrom, Write};
 
-use oxiaudio_core::{AudioBuffer, OxiAudioError};
+use oxiaudio_core::{AudioBuffer, OxiAudioError, Sample};
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
@@ -93,17 +93,14 @@ fn write_fmt_chunk_i16<W: Write>(
 
 /// Convert f32 → i16 PCM and write the `data` chunk.
 ///
-/// Each sample is multiplied by `i16::MAX` (32767), clamped to `[i16::MIN, i16::MAX]`,
+/// Each sample is multiplied by 32768, rounded, limited to `[i16::MIN, i16::MAX]`,
 /// and written as little-endian i16.
 fn write_data_chunk_i16<W: Write>(w: &mut W, samples: &[f32]) -> std::io::Result<()> {
     let byte_count = (samples.len() * 2) as u32;
     w.write_all(b"data")?;
     write_u32_le(w, byte_count)?;
     for &s in samples {
-        let pcm = (s * 32767.0)
-            .clamp(i16::MIN as f32, i16::MAX as f32)
-            .round() as i16;
-        w.write_all(&pcm.to_le_bytes())?;
+        w.write_all(&i16::from_f32(s).to_le_bytes())?;
     }
     Ok(())
 }
@@ -165,7 +162,7 @@ fn write_adtl_sub_chunk<W: Write>(
     w.write_all(&[0u8])?; // null terminator
 
     // Pad to even alignment (total bytes on disk = 8 header + payload_len)
-    if payload_len % 2 != 0 {
+    if !payload_len.is_multiple_of(2) {
         w.write_all(&[0u8])?;
     }
     Ok(())
@@ -176,7 +173,7 @@ fn write_adtl_sub_chunk<W: Write>(
 /// Returns `8 (header) + id(4) + text_len + 1 (null) + pad`.
 fn adtl_sub_chunk_size(text: &str) -> u32 {
     let payload_len = 4 + text.len() + 1;
-    let pad = if payload_len % 2 != 0 { 1 } else { 0 };
+    let pad = if !payload_len.is_multiple_of(2) { 1 } else { 0 };
     (8 + payload_len + pad) as u32
 }
 

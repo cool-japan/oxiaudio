@@ -218,7 +218,7 @@ pub use oxiaudio_dsp::complex_domain_onset;
 /// Load an impulse response from raw WAV bytes into an `AudioBuffer<f32>`.
 ///
 /// Use the returned buffer with [`ConvolutionReverb`] to apply convolution reverb.
-/// Only uncompressed PCM WAV (8-bit, 16-bit, 24-bit, or 32-bit integer) is supported.
+/// Only uncompressed PCM WAV of 8 or 16 bits is supported.
 ///
 /// # Errors
 ///
