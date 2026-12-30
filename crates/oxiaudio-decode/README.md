@@ -136,7 +136,7 @@ Chunked, low-memory decoding that yields fixed-size blocks from an internal FIFO
 
 | Item | Description |
 |------|-------------|
-| `decode_wavpack(data)` / `decode_wavpack_file(path)` | Decode WavPack to `AudioBuffer<f32>` |
+| `decode_wavpack(data)` / `decode_wavpack_file(path)` | Decode lossless WavPack (8 to 32-bit integers, floats) to `AudioBuffer<f32>`; checksums are compared |
 | `WAVPACK_MAGIC` | `wvpk` magic-byte constant |
 
 ### Raw PCM (`raw`)

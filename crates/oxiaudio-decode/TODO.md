@@ -4,8 +4,8 @@
 Symphonia-backed decoder supporting WAV, MP3, FLAC, Vorbis, AAC, ALAC, and PCM via feature flags. Implements full-file decode (`SymphoniaDecoder`), format probing (`detect_format`), metadata extraction (`decode_with_metadata` with title/artist/album/duration), streaming decode (`StreamingDecoder` with FIFO, seek support, and `AudioSource` trait impl), and multi-track selection. M0–M23 complete — beyond the Symphonia path the crate ships native
 pure-Rust AIFF/AIFF-C, AU/SND, WavPack, Musepack SV7/SV8, AAC/ADTS, MIDI (SMF 0/1/2) and Opus
 readers, plus APEv2 tags, cue points, ReplayGain, gapless (LAME) and artwork extraction.
-8,256 SLOC of production code across 19 source files in `src/` (`tokei crates/oxiaudio-decode/src`,
-Code column, measured 2026-12-30); 226 tests passing with default features, 234 with
+8,371 SLOC of production code across 19 source files in `src/` (`tokei crates/oxiaudio-decode/src`,
+Code column, measured 2026-12-30); 220 tests passing with default features, 228 with
 `--all-features`.
 
 ## Core Implementation
@@ -13,7 +13,8 @@ Code column, measured 2026-12-30); 226 tests passing with default features, 234 
 ### Additional Pure Rust Codec Decoders
 - [x] Implement pure Rust Opus decoder per RFC 6716: SILK mode (narrowband/wideband voice), CELT mode (fullband music), hybrid mode switching, 8/12/16/24/48 kHz, 1-2 channels, range decoder for entropy coding (~800 SLOC) [backed by `opus-decoder` 0.1.1 (pure Rust, no FFI); OGG container demuxed via `src/ogg_reader.rs`; `src/opus.rs` wraps it with pre_skip handling and feature flag `opus`]
 - [x] Implement pure Rust AAC-LC decoder per ISO 14496-3: MDCT with 2048/256 window switching, TNS (temporal noise shaping), PNS (perceptual noise substitution), M/S stereo, intensity stereo, SBR awareness (detect but skip) (~600 SLOC) — implemented in `src/aac_decoder.rs` (1333 lines): ADTS header parser, BitReader (MSB-first), ICS info parser (long/short window), scale-factor Huffman decoder, CB11 spectral Huffman decoder with ESC word support, inverse quantization (ISO 14496-3 §4.6.1.3), IMDCT via OxiFFT (1024 and 128 point), overlap-add, AacDecoder struct with stateful OLA buffers, decode_aac stream-level entry point, SFB offset tables for 44100/48000/32000/22050 Hz; 22 tests pass
-- [x] Implement pure Rust WavPack decoder: lossless and hybrid lossy modes, correction file (.wvc) support, multi-channel (up to 8ch), DSD support flag, sample-accurate seeking (~500 SLOC)
+- [x] Implement pure Rust WavPack decoder: lossless, integers and floats, multi-channel, checksums
+- [ ] WavPack: hybrid lossy modes, correction file (.wvc), DSD, sample-accurate seeking
 - [x] Implement pure Rust Musepack SV7/SV8 decoder: 32 subband decomposition, Huffman+quantization decoding, SV8 packet-based seeking, ReplayGain header parsing (~400 SLOC)
 - [x] Add AIFF parser: FORM/AIFF container, COMM chunk with 80-bit IEEE 754 extended precision sample rate, SSND chunk with offset/blocksize, AIFF-C µ-law/A-law decoding (~250 SLOC)
 - [x] Add AU/SND parser: magic `.snd` header, data offset, encoding field (linear PCM 16/24, float 32), sample rate, channel count extraction (~150 SLOC)

@@ -65,7 +65,7 @@ fn vbr_preset_encodes_valid_mp3() {
 }
 
 #[test]
-fn abr_mode_near_128_kbps() {
+fn abr_mode_keeps_near_its_target() {
     // Two seconds of a tone with noise: a pure tone needs fewer bits than any target
     let mut state = 1_u32;
     let samples = (0..2 * 2 * 44_100)
@@ -92,9 +92,13 @@ fn abr_mode_near_128_kbps() {
         };
         encode(&mut enc, &buf).len() as f64 * 8.0 / 2.0 / 1000.0
     };
-    // Other targets have no effect yet, see "Known issues" of 0.2.2 in CHANGELOG.md
-    let kbps = kbps_of(128);
-    assert!((96.0..=160.0).contains(&kbps), "got {kbps:.0} kbps");
+    let measured = [64, 96, 128, 192, 256, 320].map(|t| (t, kbps_of(t)));
+    for (target, kbps) in measured {
+        assert!(
+            (kbps / f64::from(target) - 1.0).abs() < 0.2,
+            "target and result in kbps: {measured:.0?}"
+        );
+    }
 }
 
 #[test]
@@ -163,4 +167,58 @@ fn unsupported_bitrate_errors() {
     };
     let mut cursor = Cursor::new(Vec::new());
     assert!(enc.encode(&buf, &mut cursor).is_err());
+}
+
+/// A tone in the last 40 ms only: it must still be there after decoding, and the file must hold
+/// every sample.
+#[test]
+fn the_end_of_the_audio_is_kept() {
+    use oxiaudio_core::AudioDecoder;
+    use oxiaudio_encode_mp3_lame::lame::LameMp3StreamEncoder;
+
+    let abr = LameMode::Abr { target_kbps: 128 };
+    let vbr = LameMode::Vbr { quality: 2 };
+    for (sample_rate, frames) in [(16_000, 16_000), (44_100, 44_100), (44_100, 1152 * 20)] {
+        for mode in [LameMode::Mono, abr, vbr] {
+            let tone_from = frames - sample_rate as usize / 25;
+            let samples: Vec<f32> = (0..frames)
+                .map(|i| {
+                    let t = i as f32 / sample_rate as f32;
+                    let on = if i < tone_from { 0.0 } else { 0.5 };
+                    on * (std::f32::consts::TAU * 1000.0 * t).sin()
+                })
+                .collect();
+            let buf = AudioBuffer {
+                samples,
+                sample_rate,
+                channels: ChannelLayout::Mono,
+                format: SampleFormat::F32,
+            };
+            let config = || LameMp3Encoder {
+                bitrate: 64,
+                mode,
+                id3_tags: None,
+            };
+            let at_once = encode(&mut config(), &buf);
+            let mut streamed = Vec::new();
+            let mut enc =
+                LameMp3StreamEncoder::new(&mut streamed, &config(), sample_rate, buf.channels)
+                    .expect("new");
+            enc.encode_chunk(&buf).expect("chunk");
+            enc.finalize().expect("finalize");
+
+            for (name, data) in [("at once", at_once), ("streamed", streamed)] {
+                let decoded = oxiaudio_decode::SymphoniaDecoder
+                    .decode(Cursor::new(data))
+                    .expect("decode");
+                let energy = |s: &[f32]| s.iter().map(|x| f64::from(x * x)).sum::<f64>();
+                let kept = energy(&decoded.samples) / energy(&buf.samples);
+                assert!(
+                    decoded.samples.len() >= frames && (0.8..1.2).contains(&kept),
+                    "{name}, {mode:?}, {sample_rate} Hz: {} of {frames} samples, {kept:.2} of the energy",
+                    decoded.samples.len()
+                );
+            }
+        }
+    }
 }

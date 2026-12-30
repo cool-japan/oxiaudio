@@ -1,6 +1,6 @@
 //! Chunk-at-a-time streaming MP3 encoder backed by LAME.
 
-use mp3lame_encoder::{max_required_buffer_size, DualPcm, Encoder, FlushNoGap, MonoPcm};
+use mp3lame_encoder::{max_required_buffer_size, DualPcm, Encoder, FlushGap, MonoPcm};
 use oxiaudio_core::{AudioBuffer, ChannelLayout, OxiAudioError, Sample};
 use std::io::Write;
 
@@ -214,7 +214,7 @@ impl<W: Write> LameMp3StreamEncoder<W> {
     ///
     /// Any samples that were accumulated but not yet encoded (because they did not
     /// fill a complete 1152-sample LAME granule) are flushed to LAME here before
-    /// the final `FlushNoGap` call.
+    /// the final `FlushGap` call.
     ///
     /// This must be called exactly once after all [`encode_chunk`](Self::encode_chunk)
     /// calls are complete. The encoder is consumed and cannot be reused.
@@ -228,7 +228,7 @@ impl<W: Write> LameMp3StreamEncoder<W> {
         // LAME flush requires at least 7200 bytes of headroom in the output buffer.
         let mut out: Vec<u8> = Vec::with_capacity(7200);
         self.encoder
-            .flush_to_vec::<FlushNoGap>(&mut out)
+            .flush_to_vec::<FlushGap>(&mut out)
             .map_err(|e| OxiAudioError::Encode(format!("flush: {e}")))?;
         self.dst.write_all(&out)?;
         Ok(())

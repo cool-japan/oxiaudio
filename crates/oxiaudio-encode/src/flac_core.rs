@@ -11,8 +11,7 @@ use crate::FlacStreamEncoder;
 
 /// Snap an arbitrary bit-depth request to the nearest FLAC-supported value.
 ///
-/// The `flacenc 0.5.1` backend caps `bits_per_sample` at 24, so requests above 24
-/// are clamped down to 24 rather than erroring.
+/// 24 bits are the most that this crate writes; requests above are clamped to 24 rather than erroring.
 pub(crate) fn clamp_flac_bits(bits: u8) -> u8 {
     match bits {
         0..=17 => 16,
@@ -21,10 +20,9 @@ pub(crate) fn clamp_flac_bits(bits: u8) -> u8 {
     }
 }
 
-/// Maps a compression level in `0..=8` to an appropriate `block_size` for flacenc.
+/// Maps a compression level in `0..=8` to the number of samples of a block.
 ///
-/// The mapping is designed so that level 5 produces 4096, matching flacenc's
-/// `config::Encoder` default.  Lower levels use smaller blocks (lower latency,
+/// Level 5 is 4096, as in the reference encoder.  Lower levels use smaller blocks (lower latency,
 /// less compression); higher levels use larger blocks (better compression).
 #[inline]
 pub(crate) fn block_size_for_level(level: u8) -> usize {
@@ -38,7 +36,7 @@ pub(crate) fn block_size_for_level(level: u8) -> usize {
 
 /// Bit depth for FLAC encoding.
 ///
-/// The `flacenc` backend supports up to 24-bit PCM. Both variants map directly
+/// Both variants map directly
 /// to `FlacEncoder::with_bits_per_sample`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlacBitDepth {
@@ -96,20 +94,19 @@ impl Default for FlacConfig {
 
 // ─── FlacEncoder ──────────────────────────────────────────────────────────────
 
-/// FLAC encoder backed by `flacenc 0.5.1`.
+/// FLAC encoder in pure Rust.
 ///
-/// `compression_level` (0–8) is mapped to flacenc's `block_size` as follows:
+/// `compression_level` (0–8) selects the number of samples of a block:
 ///   - level 0 → 256 (fastest; smallest blocks)
-///   - level 5 → 4096 (default; matches `flacenc::config::Encoder` default)
+///   - level 5 → 4096 (default)
 ///   - level 8 → 8192 (best compression; largest blocks for better LPC fit)
 ///
 /// The levels in between use 512, 512, 1024, 2048, 4096 (level 6) and 8192 (level 7).
-/// flacenc 0.5.1 does not expose a single "level" knob equivalent to the
-/// reference FLAC encoder; block_size is the primary compression trade-off.
+/// Everything else is the same at all levels: the shorter one of fixed and linear prediction, the best of
+/// four ways to store two channels, and a code for each part of a block.
 ///
-/// `bits_per_sample` selects the PCM resolution written to the FLAC stream. The
-/// `flacenc 0.5.1` backend supports up to 24-bit PCM (its verifier rejects depths
-/// above 25 bits), so the supported depths are 16, 20, and 24. The default is 24-bit
+/// `bits_per_sample` selects the PCM resolution written to the FLAC stream; the
+/// supported depths are 16, 20, and 24. The default is 24-bit
 /// (preserving the M2/M3 behaviour).
 ///
 /// # Samples

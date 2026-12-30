@@ -99,7 +99,7 @@ All functions accept an `AudioBuffer<f32>` and return `Result<_, oxiaudio_core::
 | `encode_flac` / `encode_flac_with_level` / `encode_flac_with_config` | fn | Encode to a `Write+Seek` |
 | `encode_flac_to_vec` | fn | Encode and return `Vec<u8>` |
 | `encode_flac_with_progress` | fn | Encode with a progress callback |
-| `encode_flac_parallel` | fn | Rayon-parallel f32→i32 conversion, then sequential flacenc |
+| `encode_flac_parallel` | fn | Short form for a level and a bit depth; every FLAC function uses several threads |
 | `FlacStreamEncoder` | struct | Buffering streaming encoder (accumulates, encodes on `finalize`) |
 | `FlacStreamingEncoder` | struct | True-streaming encoder (encodes frames immediately) |
 | `FlacMetaConfig` | struct | FLAC + Vorbis-comment metadata configuration |

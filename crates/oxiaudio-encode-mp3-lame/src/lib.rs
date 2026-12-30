@@ -1,13 +1,13 @@
 //! BOUNDED_FFI adapter crate: MP3 encoding via LAME.
 //!
-//! This crate is `#![forbid(unsafe_code)]` in the Rust layer. All C FFI is
-//! fully isolated inside `mp3lame-encoder` / `mp3lame-sys`. The `*_to_vec`
-//! convenience methods on `mp3lame_encoder::Encoder` handle any `unsafe
-//! set_len` internally; callers of this crate never touch unsafe code.
+//! This crate is `#![deny(unsafe_code)]` with one exception: the call that sets
+//! LAME's average bitrate, for which `mp3lame-encoder` has no safe function. All
+//! other C FFI is inside `mp3lame-encoder` / `mp3lame-sys`. Callers of this crate
+//! never touch unsafe code.
 //!
 //! The `mp3-encode-lame` feature must be explicitly opted into. It is never
 //! compiled as part of the default feature set of the `oxiaudio` facade.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 pub use oxiaudio_core::{AudioBuffer, AudioEncoder, ChannelLayout, OxiAudioError};
 

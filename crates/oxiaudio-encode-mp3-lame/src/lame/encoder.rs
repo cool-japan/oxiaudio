@@ -1,7 +1,7 @@
 //! CBR/VBR MP3 encoder backed by LAME: encoder structs, helpers, impl, and convenience functions.
 
 use mp3lame_encoder::{
-    max_required_buffer_size, Bitrate, Builder, DualPcm, Encoder, FlushNoGap, Mode, MonoPcm,
+    ffi, max_required_buffer_size, Bitrate, Builder, DualPcm, Encoder, FlushGap, Mode, MonoPcm,
     Quality, VbrMode,
 };
 use oxiaudio_core::{AudioBuffer, AudioEncoder, ChannelLayout, OxiAudioError, Sample};
@@ -449,9 +449,9 @@ impl AudioEncoder for LameMp3Encoder {
                 .map_err(|e| OxiAudioError::Encode(format!("encode (stereo): {e}")))?;
         }
 
-        // Flush remaining LAME frames; FlushNoGap fills gaps with ancillary data.
+        // `FlushNoGap` would drop the samples that LAME still holds, the end of the audio.
         encoder
-            .flush_to_vec::<FlushNoGap>(&mut mp3_out)
+            .flush_to_vec::<FlushGap>(&mut mp3_out)
             .map_err(|e| OxiAudioError::Encode(format!("flush: {e}")))?;
 
         // Replace the placeholder Xing/LAME frame with the finalised version that
@@ -503,18 +503,18 @@ pub(super) fn build_lame_encoder(
                 .map_err(|e| OxiAudioError::Encode(format!("build encoder: {e}")))?
         }
         LameMode::Abr { target_kbps } => {
-            // ABR: VBR ABR mode with the target mean bitrate set via brate.
-            let bitrate = to_bitrate(target_kbps)?;
+            // Only to refuse the same values as the other modes; ABR ignores LAME's `brate`.
+            to_bitrate(target_kbps)?;
             let mode = if is_mono {
                 Mode::Mono
             } else {
                 Mode::JointStereo
             };
-            base.with_vbr_mode(VbrMode::Abr)
-                .map_err(|e| OxiAudioError::Encode(format!("set ABR mode: {e}")))?
-                .with_brate(bitrate)
-                .map_err(|e| OxiAudioError::Encode(format!("set ABR target bitrate: {e}")))?
-                .with_mode(mode)
+            let mut abr = base
+                .with_vbr_mode(VbrMode::Abr)
+                .map_err(|e| OxiAudioError::Encode(format!("set ABR mode: {e}")))?;
+            set_mean_bitrate(&mut abr, target_kbps)?;
+            abr.with_mode(mode)
                 .map_err(|e| OxiAudioError::Encode(format!("set mode: {e}")))?
                 .build()
                 .map_err(|e| OxiAudioError::Encode(format!("build encoder: {e}")))?
@@ -531,6 +531,22 @@ pub(super) fn build_lame_encoder(
         }
     };
     Ok(encoder)
+}
+
+/// Set the target of LAME's ABR mode, for which `mp3lame-encoder` has no safe function.
+#[allow(unsafe_code)] // The only place in OxiAudio's LAME crate, see the crate documentation
+fn set_mean_bitrate(builder: &mut Builder, kbps: u32) -> Result<(), OxiAudioError> {
+    let kbps = i32::try_from(kbps)
+        .map_err(|_| OxiAudioError::Encode(format!("ABR target out of range: {kbps} kbps")))?;
+    // SAFETY: `builder` owns a live LAME instance and is borrowed exclusively during the call.
+    // The function only stores a number in that instance; the pointer is neither kept nor freed.
+    let status = unsafe { ffi::lame_set_VBR_mean_bitrate_kbps(builder.as_ptr(), kbps) };
+    if status < 0 {
+        return Err(OxiAudioError::Encode(format!(
+            "set ABR target bitrate: LAME answered {status}"
+        )));
+    }
+    Ok(())
 }
 
 /// Encode `buf` using Average Bitrate mode and write to `writer`.

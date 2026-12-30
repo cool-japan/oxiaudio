@@ -176,7 +176,7 @@ fn build_seektable_payload(n_seekpoints: usize) -> Vec<u8> {
 /// (sample_number == `u64::MAX`) are ignored by decoders but reserve space in
 /// the FLAC header so tools can populate them after the file is written.
 ///
-/// `compression_level` (0–8) maps to flacenc block sizes via the same table
+/// `compression_level` (0–8) maps to block sizes via the same table
 /// used by [`FlacEncoder`][crate::FlacEncoder].
 ///
 /// # Errors

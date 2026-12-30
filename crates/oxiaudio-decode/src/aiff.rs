@@ -66,6 +66,17 @@ fn skip_bytes<R: Read>(reader: &mut R, mut n: u64) -> io::Result<()> {
     Ok(())
 }
 
+/// Skip the padding byte behind a chunk of an odd size. At the end of the file it may be missing.
+fn skip_pad<R: Read>(reader: &mut R, chunk_size: u32) -> io::Result<()> {
+    if chunk_size % 2 == 1 {
+        match skip_bytes(reader, 1) {
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {}
+            result => return result,
+        }
+    }
+    Ok(())
+}
+
 /// Read exactly `size` bytes of a text chunk payload and return it as a UTF-8 `String`.
 ///
 /// Trailing NUL bytes are stripped. The AIFF spec states chunks are padded to even byte
@@ -282,6 +293,7 @@ fn decode_aiff_inner<R: Read + Seek>(
                 let already_consumed = 8u64 + ssnd_offset as u64;
                 let remaining = (chunk_size as u64).saturating_sub(already_consumed);
                 skip_bytes(reader, remaining)?;
+                skip_pad(reader, chunk_size)?;
             }
             b"NAME" => {
                 // NAME chunk: title string, size bytes of text.
@@ -588,6 +600,7 @@ pub fn decode_aiffc_compressed<R: Read + Seek>(
                 let already_consumed = 8u64 + ssnd_offset as u64;
                 let remaining_chunk = (chunk_size as u64).saturating_sub(already_consumed);
                 skip_bytes(reader, remaining_chunk)?;
+                skip_pad(reader, chunk_size)?;
             }
             _ => {
                 // Unknown chunk — skip with even-byte padding.
